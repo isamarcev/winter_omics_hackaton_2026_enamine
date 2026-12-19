@@ -1,13 +1,14 @@
 # Single entry point for every routine operation. Use these targets, not raw tools.
 UV ?= uv
 
-.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference lincs reproduce serve reload share checks comments tasks submission
+.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference lincs reproduce research serve reload share checks comments tasks submission
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-20s %s\n", $$1, $$2}'
 
-setup:  ## create .venv and install dependencies from uv.lock
+setup:  ## create .venv, install dependencies from uv.lock, fetch the public LINCS reference
 	$(UV) sync --locked
+	@$(MAKE) --no-print-directory lincs || echo "LINCS reference not downloaded: run 'make lincs' before the bonus"
 
 lint:  ## check style
 	$(UV) run ruff check .
@@ -56,13 +57,22 @@ lincs:  ## download the public LINCS reference for the bonus (69 MB; skips files
 	  -o $(LINCS_DIR)/repurposing_info_external_moa_map_resolved.tsv \
 	  https://raw.githubusercontent.com/$(LINCS_REPO)/metadata/moa/repurposing_info_external_moa_map_resolved.tsv
 
-reproduce:  ## organizers' data end to end: plate maps, warm-up, LINCS reference, main task, bonus
+reproduce: lincs  ## organizers' data end to end: plate maps, warm-up, LINCS reference, main task, bonus
 	$(UV) run cellpainting platemap --config configs/enamine.yaml --plate main
 	$(UV) run cellpainting platemap --config configs/enamine_bonus.yaml --plate bonus
 	$(UV) run cellpainting run --config configs/enamine.yaml
 	$(UV) run cellpainting run --config configs/lincs.yaml
 	$(UV) run cellpainting run --config configs/enamine_compare.yaml
 	$(UV) run cellpainting run --config configs/enamine_bonus.yaml
+
+RESEARCH := build effect_measure_choice piperine_vs_cmpd1 common_response structures \
+  mentor_dose_by_dose visualization_choice bonus_validation report_checks mentor_bonus_nucleus \
+  separability_checks
+
+research:  ## one-off studies behind the slides, into runs/research/ (after reproduce; ~6 min)
+	@mkdir -p runs/research
+	@for study in $(RESEARCH); do \
+	  echo "research.$$study"; $(UV) run python -m research.$$study || exit 1; done
 
 platemap:  ## write the 4T1 plate map to the path in schema.plate_map
 	$(UV) run cellpainting platemap --config configs/enamine.yaml --plate main
