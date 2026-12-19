@@ -228,7 +228,12 @@ def _part_entry(part: Part, run: Path, written: list[Path], root: Path) -> dict[
     }
 
 
-def _fill(staging: Path, runs: dict[str, tuple[Part, Path]], by: str | None) -> None:
+def _fill(
+    staging: Path,
+    runs: dict[str, tuple[Part, Path]],
+    by: str | None,
+    code: tuple[str | None, bool],
+) -> None:
     """Write the whole snapshot into an empty directory."""
     # why: imported here because the README is rendered from the manifest this module builds
     from cellpainting.submission.readme import render_readme
@@ -241,7 +246,7 @@ def _fill(staging: Path, runs: dict[str, tuple[Part, Path]], by: str | None) -> 
     table = write_warmup_table(
         warmup_run / TABLES_DIR / WARMUP_SOURCE_TABLE, staging / WARMUP_TABLE_NAME
     )
-    commit, dirty = git_state()
+    commit, dirty = code
     manifest: dict[str, Any] = {
         "approved_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "approved_by": by or None,
@@ -284,9 +289,12 @@ def build_submission(
     staging = target.parent / f".{target.name}-new-{os.getpid()}"
     retired = target.parent / f".{target.name}-old-{os.getpid()}"
     shutil.rmtree(staging, ignore_errors=True)
+    # why: asked before the staging folder exists — it sits next to the target, is not in
+    # .gitignore, and would make every snapshot report uncommitted changes
+    code = git_state()
     staging.mkdir()
     try:
-        _fill(staging, runs, by)
+        _fill(staging, runs, by, code)
         if target.exists():
             target.rename(retired)
         staging.rename(target)
