@@ -61,9 +61,9 @@ uv run cellpainting run --config configs/compare.yaml   # input з enamine.yaml
 | Наскільки сильний ефект | `effect-measures.csv` — RMS, медіана \|z\|, збалансована по каналах |
 | Чи росте з дозою | `dose-response.csv` (монотонність), `dose-direction.csv` (чи той самий фенотип) |
 | Що саме змінюється | `group-effects.csv` по каналах, `top-features.csv` по окремих ознаках |
-| Чи різняться сполуки | `similarity-pearson.csv`, `similarity-cosine.csv`, `nearest-conditions.csv`, фігура `similarity … clustered` |
+| Чи різняться сполуки | `similarity-pearson.csv`, `similarity-cosine.csv`, `nearest-conditions.csv`, фігура `similarity-…-clustered.png` |
 | Наскільки надійно різняться | `separability.csv` (AUC між дозами, перестановочний p, точність), `separability-pairs.csv`, `separability-confusion-*.csv` |
-| Що показує візуалізація | `wells pca / tsne / umap` + координати в `embedding-*.csv` |
+| Що показує візуалізація | фігури `wells-pca` / `wells-tsne` / `wells-umap` + координати в `embedding-*.csv` |
 | Чи це просто менше клітин | `count-dependence.csv`, `density-sensitivity.csv` |
 | Чи ефект більший за шум | `effect-significance.csv` — нуль із контрольних лунок |
 | Чи це не просто позиція на планшеті | `column-effect.csv`, `column-driven-features.csv` |
@@ -90,8 +90,36 @@ uv run cellpainting run --config configs/bonus.yaml
 
 1. Репозиторій + README (як запустити, залежності) — є.
 2. CSV: `warmup_metrics.csv`, `condition_profiles.csv`, `normalized_wells.csv`, `feature_selection.csv` плюс таблиці основного завдання.
-3. Візуалізації: фігури з `runs/<запуск>/` і `report.html`.
+3. Візуалізації: `report.html` і фігури з `runs/<дані>/<задача>/latest/figures/`. Таблиці з пункту 2 лежать поруч, у `…/latest/tables/`.
 4. 3–5 слайдів: відповіді на п'ять питань і чесний перелік обмежень.
+
+## 6. Показати роботу команді (дашборд)
+
+Сторінка **лише для перегляду і під паролем**, бо показує результати на даних організаторів: сервер нічого не запускає за запитом і нічого не вивантажує, тунель лише пересилає запити на цей ноутбук. Посилання й пароль — тільки своїм.
+
+1. Один раз: `cp .env.share.example .env.share`, вписати `NGROK_DOMAIN` (домен із кабінету ngrok → Domains). Файл не комітиться.
+2. `make checks` — щоб на головній був свіжий статус lint і тестів (сервер сам тести не запускає).
+3. `make share` — піднімає сервер на `127.0.0.1:8787` і тунель; у терміналі буде посилання і пароль. Без тунелю: `make serve`.
+4. Пароль: із `SHARE_PASSWORD` у `.env.share`, а якщо його немає — згенерований, лежить у `runs/_share/secret.json`. Людина вводить його один раз, браузер пам'ятає 30 днів; ім'я для коментарів теж запам'ятовується.
+5. Коментарі читати: `make comments` (відкриті, згруповані по сторінках; `make comments ARGS=--all` — усі) або сторінка «Всі коментарі». Зберігаються в `runs/_share/comments.jsonl`, лише дописуються.
+6. Мітки «як у Figma»: кнопка «📍 Поставити мітку» → клік по місцю на сторінці → коментар. `make comments` і сторінка «Всі коментарі» показують, що це мітка і де вона стоїть (рядок таблиці, розділ, координати); посилання звідти прокручує до мітки й підсвічує її. Після змін у коді дашборда сервер треба перезапустити (Ctrl+C і знову `make serve`; тунель можна не чіпати), оновлення `runs/` і `tasks.json` підхоплюються без перезапуску.
+7. Завдання: список у `runs/_share/tasks.json`, правиться руками без перезапуску сервера; прогрес із браузера — у `runs/_share/tasks.jsonl`; у терміналі — `make tasks`.
+
+```json
+{"tasks": [{
+  "id": "stable-slug",
+  "assignee": "Ім'я або група",
+  "role": "необов'язково",
+  "direction": "warmup | main | bonus | null",
+  "priority": 1,
+  "title": "Один рядок",
+  "sections": [{"label": "Задача", "text": "звичайний текст, `код` у бектиках"}],
+  "steps": ["крок, який можна відмітити"],
+  "links": [{"label": "таблиці", "href": "/files/<дані>/<задача>/latest/tables/"}]
+}]}
+```
+
+Обов'язкові лише `id` і `title`. Статуси: `todo`, `in_progress`, `done`. Якщо файл зламаний, сторінка «Завдання» покаже, що саме не так, а не впаде.
 
 ## Чого не робити
 

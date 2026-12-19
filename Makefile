@@ -1,7 +1,7 @@
 # Single entry point for every routine operation. Use these targets, not raw tools.
 UV ?= uv
 
-.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference
+.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference serve reload share checks comments tasks
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-20s %s\n", $$1, $$2}'
@@ -55,6 +55,30 @@ run-classification:  ## classification workflow on the synthetic fixture
 
 report:  ## rebuild runs/index.html — the page to open when you are not in a terminal
 	$(UV) run cellpainting report --config configs/retrieval.yaml
+
+serve:  ## read-only dashboard over runs/ on http://127.0.0.1:8787 (password in the log)
+	@set -a; if [ -f .env.share ]; then . ./.env.share; fi; set +a; $(UV) run cellpainting serve
+
+reload:  ## restart the dashboard in the background after a code change; the tunnel stays up
+	@pkill -f "cellpainting serve" 2>/dev/null; sleep 1; mkdir -p runs/_share
+	@set -a; if [ -f .env.share ]; then . ./.env.share; fi; set +a; \
+	  nohup $(UV) run cellpainting serve > runs/_share/serve.log 2>&1 &
+	@for i in 1 2 3 4 5 6 7 8 9 10; do \
+	  curl -s -o /dev/null --max-time 2 http://127.0.0.1:$${SHARE_PORT:-8787}/login && \
+	  { echo "dashboard restarted; log: runs/_share/serve.log"; exit 0; }; sleep 1; done; \
+	  echo "dashboard did not answer; see runs/_share/serve.log" >&2; exit 1
+
+share:  ## dashboard + ngrok tunnel; static address from NGROK_DOMAIN in .env.share
+	@UV="$(UV)" bash scripts/share-tunnel.sh
+
+checks:  ## run lint and tests once and store the status the dashboard shows
+	$(UV) run cellpainting checks
+
+comments:  ## print open dashboard comments grouped by page (ARGS=--all for resolved too)
+	@$(UV) run cellpainting comments $(ARGS)
+
+tasks:  ## print dashboard tasks with their current status, grouped by assignee
+	@$(UV) run cellpainting tasks
 
 clean:  ## remove caches and build leftovers
 	rm -rf .pytest_cache .ruff_cache .mypy_cache

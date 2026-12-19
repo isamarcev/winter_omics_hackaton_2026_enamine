@@ -58,34 +58,41 @@ def test_full_command_line_cycle(workspace):
     assert inspected["unmapped"]["feature_prefixes"]["Cells_"] == 12
 
     retrieval = Path(cli(workspace, "retrieve"))
-    metrics = json.loads((retrieval / "metrics.json").read_text())
+    metrics = json.loads((retrieval / "meta" / "metrics.json").read_text())
     assert metrics["cross_batch"]["scored"] == 120
-    assert (retrieval / "all-neighbors.parquet").is_file()
+    assert (retrieval / "meta" / "all-neighbors.parquet").is_file()
 
     classification = Path(cli(workspace, "train"))
     for name in (
-        "model.joblib",
-        "preprocessor.joblib",
-        "splits.csv",
-        "predictions.csv",
-        "split-verification.json",
+        "meta/model.joblib",
+        "meta/preprocessor.joblib",
+        "tables/splits.csv",
+        "tables/predictions.csv",
+        "meta/split-verification.json",
         "report.md",
-        "qc.json",
-        "feature-stats.csv",
-        "provenance.json",
-        "held-out confusion.png",
+        "report.html",
+        "meta/qc.json",
+        "tables/feature-stats.csv",
+        "meta/provenance.json",
+        "figures/held-out-confusion.png",
     ):
         assert (classification / name).is_file(), name
 
-    predicted = Path(cli(workspace, "predict", "--model", str(classification / "model.joblib")))
-    assert len(pd.read_csv(predicted / "predictions.csv")) == 136
+    predicted = Path(
+        cli(workspace, "predict", "--model", str(classification / "meta" / "model.joblib"))
+    )
+    assert len(pd.read_csv(predicted / "tables" / "predictions.csv")) == 136
 
 
 def test_run_directories_sort_chronologically(workspace):
     cli(workspace, "generate")
-    first = Path(cli(workspace, "preprocess")).name
-    second = Path(cli(workspace, "preprocess")).name
-    assert sorted([second, first]) == [first, second]
+    first = Path(cli(workspace, "preprocess"))
+    second = Path(cli(workspace, "preprocess"))
+    assert sorted([second.name, first.name]) == [first.name, second.name]
+    assert first.parent == second.parent == workspace.parent / "runs" / "synthetic" / "preprocess"
+    assert (first.parent / "latest").resolve() == second.resolve()
+    index = (workspace.parent / "runs" / "index.html").read_text()
+    assert f"synthetic/preprocess/{second.name}/report.html" in index
 
 
 def test_bad_config_fails_with_a_readable_message(tmp_path):
@@ -113,7 +120,7 @@ def test_external_csv_is_mapped_by_the_example_config(tmp_path, small_frame):
         {**template, "input": str(profiles), "output": str(tmp_path / "runs")}
     )
     run = execute(config)
-    assert len(pd.read_parquet(run / "processed.parquet")) == len(small_frame)
+    assert len(pd.read_parquet(run / "meta" / "processed.parquet")) == len(small_frame)
 
 
 def test_a_saved_preprocessor_reproduces_the_same_profiles(tmp_path, small_frame):
@@ -132,14 +139,16 @@ def test_a_saved_preprocessor_reproduces_the_same_profiles(tmp_path, small_frame
                 **base,
                 "task": "retrieval",
                 "preprocessing": {
-                    "transform_file": str(first / "preprocessor.joblib"),
+                    "transform_file": str(first / "meta" / "preprocessor.joblib"),
                     "consensus": "median",
                 },
             }
         )
     )
     pd.testing.assert_frame_equal(
-        pd.read_parquet(first / "processed.parquet"),
-        pd.read_parquet(second / "processed.parquet"),
+        pd.read_parquet(first / "meta" / "processed.parquet"),
+        pd.read_parquet(second / "meta" / "processed.parquet"),
     )
-    assert pd.read_parquet(second / "consensus.parquet").well_count.sum() == len(small_frame)
+    assert pd.read_parquet(second / "meta" / "consensus.parquet").well_count.sum() == len(
+        small_frame
+    )

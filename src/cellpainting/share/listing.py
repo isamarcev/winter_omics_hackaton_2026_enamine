@@ -1,0 +1,190 @@
+"""Pages that list things: all comments, a directory, the top of a CSV table."""
+
+from __future__ import annotations
+
+import html
+from pathlib import Path
+from urllib.parse import quote, urlencode
+
+from cellpainting.share.comments import (
+    KINDS,
+    STATUS_OPEN,
+    STATUS_RESOLVED,
+    Comment,
+    describe_pin,
+)
+from cellpainting.share.discovery import (
+    DIRECTIONS,
+    FILES_PREFIX,
+    GENERAL_SLUG,
+    OTHER,
+    direction_slug_of_page,
+    page_href,
+)
+from cellpainting.share.files import CsvPreview, list_directory
+from cellpainting.share.pages import count_open, shell
+
+STATUS_LABELS = {STATUS_OPEN: "відкриті", STATUS_RESOLVED: "вирішені"}
+GENERAL_TITLE = "Загальне"
+BYTES_PER_KILOBYTE = 1024
+
+
+def direction_titles() -> dict[str, str]:
+    """Filter values for the direction of a comment and their labels."""
+    titles = {direction.slug: direction.title for direction in (*DIRECTIONS, OTHER)}
+    return {**titles, GENERAL_SLUG: GENERAL_TITLE}
+
+
+def filter_links(
+    name: str, options: dict[str, str], current: dict[str, str], base: str = "/comments"
+) -> str:
+    """One row of filter links; the active choice is plain text."""
+    links = []
+    for value, label in {"": "усі", **options}.items():
+        query = {key: item for key, item in {**current, name: value}.items() if item}
+        href = base + (f"?{urlencode(query)}" if query else "")
+        active = current.get(name, "") == value
+        text = html.escape(label)
+        links.append(f"<b>{text}</b>" if active else f"<a href='{html.escape(href)}'>{text}</a>")
+    return " · ".join(links)
+
+
+def _comment_block(comment: Comment, is_reply: bool) -> str:
+    """One comment, escaped."""
+    kind = html.escape(KINDS.get(comment.kind, comment.kind))
+    when = html.escape(comment.at[:16].replace("T", " "))
+    return (
+        f"<div class='{'reply' if is_reply else 'first'}'><span class='badge'>{kind}</span> "
+        f"<span class='muted'>{html.escape(comment.author)} · {when}</span>"
+        f"<div class='text'>{html.escape(comment.text)}</div></div>"
+    )
+
+
+def _thread_block(thread: Comment, runs_root: Path, titles: dict[str, str]) -> str:
+    """One thread with a link back to its element and the status toggle."""
+    is_open = thread.status == STATUS_OPEN
+    # why: a pin is found by its thread, an element comment by the element it sits on
+    target = (
+        f"c-{quote(thread.id, safe='')}" if thread.pin else f"c={quote(thread.element, safe='')}"
+    )
+    href = f"{quote(page_href(runs_root, thread.page))}#{target}"
+    pin = (
+        f" <span class='badge warn'>📍 мітка</span> {html.escape(describe_pin(thread.pin))}"
+        if thread.pin
+        else ""
+    )
+    action, label = ("resolve", "Позначити вирішеним") if is_open else ("reopen", "Відкрити знову")
+    direction = titles.get(direction_slug_of_page(thread.page), GENERAL_TITLE)
+    run = f" · запуск {html.escape(thread.run)}" if thread.run else ""
+    comments = "".join(
+        _comment_block(comment, comment is not thread) for comment in [thread, *thread.replies]
+    )
+    return (
+        f"<div class='thread{'' if is_open else ' resolved'}'>"
+        f"<p class='muted'><span class='badge {'warn' if is_open else 'ok'}'>"
+        f"{'відкрито' if is_open else 'вирішено'}</span> {html.escape(direction)} · "
+        f"<a href='{html.escape(href)}'>{html.escape(thread.page)} → "
+        f"{html.escape(thread.element)}</a>{run}{pin}</p>{comments}"
+        f"<button type='button' data-status-id='{html.escape(thread.id)}' "
+        f"data-status-action='{action}'>{label}</button></div>"
+    )
+
+
+def comments_page(
+    threads: list[Comment], runs_root: str | Path, status: str = "", direction: str = ""
+) -> str:
+    """Every thread, newest first, filtered by status and direction.
+
+    Args:
+        threads: all threads in their current state.
+        runs_root: the runs directory, to link run pages through ``latest``.
+        status: ``open``, ``resolved`` or empty for both.
+        direction: a direction slug, ``general`` or empty for all.
+    """
+    titles = direction_titles()
+    current = {
+        "status": status if status in STATUS_LABELS else "",
+        "direction": direction if direction in titles else "",
+    }
+    shown = [
+        thread
+        for thread in reversed(threads)
+        if (not current["status"] or thread.status == current["status"])
+        and (
+            not current["direction"] or direction_slug_of_page(thread.page) == current["direction"]
+        )
+    ]
+    blocks = "".join(_thread_block(thread, Path(runs_root), titles) for thread in shown)
+    body = (
+        "<h1>Всі коментарі</h1>"
+        f"<p class='sub'>Статус: {filter_links('status', STATUS_LABELS, current)}<br>"
+        f"Напрям: {filter_links('direction', titles, current)}</p>"
+        f"{blocks or '<p>Коментарів за цим фільтром немає.</p>'}"
+    )
+    return shell("Всі коментарі", body, count_open(threads))
+
+
+def _breadcrumbs(url_path: str) -> str:
+    """Links to every parent directory of a file page."""
+    parts = [part for part in url_path[len(FILES_PREFIX) :].split("/") if part]
+    crumbs = ["<a href='/'>головна</a>"]
+    for index, part in enumerate(parts[:-1]):
+        href = FILES_PREFIX + "/".join(parts[: index + 1]) + "/"
+        crumbs.append(f"<a href='{html.escape(quote(href))}'>{html.escape(part)}</a>")
+    return f"<p class='muted'>{' / '.join(crumbs)}</p>"
+
+
+def directory_page(directory: Path, url_path: str, open_comments: int) -> str:
+    """The visible content of a directory under the runs root.
+
+    Args:
+        directory: resolved directory to list.
+        url_path: decoded URL path it was requested by, ending with a slash.
+        open_comments: number for the navigation.
+    """
+    rows = []
+    for entry in list_directory(directory):
+        name = entry.name + ("/" if entry.is_dir() else "")
+        size = "" if entry.is_dir() else f"{entry.stat().st_size / BYTES_PER_KILOBYTE:,.0f} КБ"
+        rows.append(
+            f"<tr><td><a href='{html.escape(quote(url_path + name))}'>{html.escape(name)}</a></td>"
+            f"<td class='n muted'>{size}</td></tr>"
+        )
+    title = url_path[len(FILES_PREFIX) :].strip("/") or "runs"
+    body = (
+        f"{_breadcrumbs(url_path)}<h1>{html.escape(title.split('/')[-1])}</h1>"
+        f"<table data-noanchor><tbody>{''.join(rows)}</tbody></table>"
+        if rows
+        else f"{_breadcrumbs(url_path)}<h1>{html.escape(title)}</h1><p>Тека порожня.</p>"
+    )
+    return shell(title, body, open_comments)
+
+
+def csv_page(preview: CsvPreview, url_path: str, open_comments: int) -> str:
+    """The first rows of a CSV file as a table, with a download link.
+
+    Args:
+        preview: header and first rows.
+        url_path: decoded URL path of the file.
+        open_comments: number for the navigation.
+    """
+    name = url_path.rsplit("/", 1)[-1]
+    head = "".join(f"<th>{html.escape(cell)}</th>" for cell in preview.header)
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in row) + "</tr>"
+        for row in preview.rows
+    )
+    shown = len(preview.rows)
+    note = (
+        f"показано перші {shown} із {preview.total_rows} рядків"
+        if shown < preview.total_rows
+        else f"{preview.total_rows} рядків"
+    )
+    body = (
+        f"{_breadcrumbs(url_path)}<h1>{html.escape(name)}</h1>"
+        f"<p class='sub'>{note} · <a href='{html.escape(quote(url_path))}?raw=1' download>"
+        "завантажити CSV</a></p>"
+        f"<div class='scroll'><table data-noanchor><thead><tr>{head}</tr></thead>"
+        f"<tbody>{rows}</tbody></table></div>"
+    )
+    return shell(name, body, open_comments)

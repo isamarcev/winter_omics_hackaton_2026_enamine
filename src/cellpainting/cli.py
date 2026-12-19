@@ -21,6 +21,10 @@ from cellpainting.exceptions import CellPaintingError, ConfigError
 from cellpainting.logging_setup import configure_logging
 from cellpainting.preprocessing.qc import quality_report
 from cellpainting.reporting.index import write_index
+from cellpainting.share.checks import run_checks
+from cellpainting.share.comments import format_threads, open_threads, read_comments
+from cellpainting.share.server import serve
+from cellpainting.share.tasks import format_tasks, read_tasks
 from cellpainting.workflows import WORKFLOWS  # noqa: F401  (registers the workflows)
 from cellpainting.workflows.runner import execute
 
@@ -29,6 +33,9 @@ logger = logging.getLogger(__name__)
 EXIT_USER_ERROR = 2
 
 COMMAND_TASKS = {"preprocess": "preprocess", "retrieve": "retrieval", "train": "classification"}
+#: Commands of the shared dashboard: they read a runs directory, not a workflow config.
+SHARE_COMMANDS = ("serve", "comments", "tasks", "checks")
+DEFAULT_RUNS_ROOT = "runs"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,13 +53,22 @@ def build_parser() -> argparse.ArgumentParser:
             "predict",
             "run",
             "report",
+            *SHARE_COMMANDS,
         ],
         help=(
             "generate a fixture, write the Enamine plate map, inspect a table, "
-            "run a workflow or rebuild the run index"
+            "run a workflow, rebuild the run index, serve the read-only dashboard, "
+            "print its comments or tasks, or refresh its lint/test status"
         ),
     )
-    parser.add_argument("--config", required=True, help="YAML workflow configuration")
+    parser.add_argument("--config", help="YAML workflow configuration")
+    parser.add_argument(
+        "--runs", default=DEFAULT_RUNS_ROOT, help="runs directory for the dashboard commands"
+    )
+    parser.add_argument("--port", type=int, help="port for serve (default: $SHARE_PORT or 8787)")
+    parser.add_argument(
+        "--all", action="store_true", help="comments: include resolved threads as well"
+    )
     parser.add_argument("--input", help="override config.input")
     parser.add_argument("--model", help="saved bundle for the predict command")
     parser.add_argument(
@@ -64,9 +80,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point. Returns a process exit code."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     configure_logging(args.verbose)
+    if args.command not in SHARE_COMMANDS and not args.config:
+        parser.error(f"--config is required for the {args.command} command")
     try:
+        if args.command in SHARE_COMMANDS:
+            return _share(args)
         config = Config.from_yaml(args.config)
         if args.input:
             config = Config.from_dict({**config.to_dict(), "input": args.input})
@@ -94,6 +115,23 @@ def _dispatch(args: argparse.Namespace, config: Config) -> int:
     config = Config.from_dict({**config.to_dict(), "task": task})
     path = execute(config, args.model)
     sys.stdout.write(f"{path}\n")
+    return 0
+
+
+def _share(args: argparse.Namespace) -> int:
+    """Run a dashboard command; none of them touches a workflow."""
+    if args.command == "serve":
+        serve(args.runs, args.port)
+        return 0
+    if args.command == "checks":
+        summary = run_checks(args.runs)
+        sys.stdout.write(json.dumps(summary, indent=2) + "\n")
+        return 0 if summary["lint"]["ok"] and summary["tests"]["ok"] else 1
+    if args.command == "tasks":
+        sys.stdout.write(format_tasks(*read_tasks(args.runs)))
+        return 0
+    threads = read_comments(args.runs)
+    sys.stdout.write(format_threads(threads if args.all else open_threads(threads)))
     return 0
 
 
