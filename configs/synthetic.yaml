@@ -1,0 +1,19 @@
+# Generate the offline fixture: uv run cellpainting generate --config configs/synthetic.yaml
+task: preprocess
+source: synthetic
+input: data/raw/synthetic.parquet
+output: runs
+seed: 42
+
+schema:
+  level: well
+  prefixes: [Cells_]
+  targets: [moa]
+
+generator:
+  compounds: 100
+  classes: 5
+  batches: 4
+  repeats: 3
+  controls: 20
+  features: 200

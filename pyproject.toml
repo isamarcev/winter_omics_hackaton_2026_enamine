@@ -1,0 +1,44 @@
+[project]
+name = "cellpainting"
+version = "0.1.0"
+description = "Cell Painting hackathon starter: profile contract, preprocessing, retrieval and supervised baselines"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "scikit-learn",
+    "matplotlib",
+    "pyarrow",
+    "pyyaml",
+    "joblib",
+    "openpyxl>=3.1.5",
+    "umap-learn>=0.6.1",
+]
+
+[project.scripts]
+cellpainting = "cellpainting.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.3,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.uv]
+environments = ["sys_platform == 'darwin' or sys_platform == 'linux'"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = [".cache", "runs", "data", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "T20"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["T20"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

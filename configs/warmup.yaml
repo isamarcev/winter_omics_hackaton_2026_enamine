@@ -1,0 +1,43 @@
+# Офіційний warm-up на Enamine-подібній фікстурі (52 лунки × 238 ознак).
+# У п'ятницю міняється рівно один рядок: input.
+#
+#   uv run cellpainting generate --config configs/warmup.yaml
+#   uv run cellpainting run      --config configs/warmup.yaml
+task: warmup
+source: enamine-4t1-synthetic
+input: data/raw/enamine_main_synthetic.parquet
+output: runs
+seed: 42
+
+generator:
+  kind: enamine
+  plate: main
+
+schema:
+  level: well
+  # Назви ознак IN Carta: "Nuclei Count wv1", "Cells Mean Intensity wv5".
+  prefixes: ["Nuclei ", "Cells ", "Organelles "]
+  # row/column — позиція на планшеті: не ознака, але потрібна для аналізу
+  # просторового ефекту рядка.
+  metadata: [row, column]
+  targets: []
+  # Коли у файлі організаторів не буде compound/dose, розкладка приїде звідси:
+  #   uv run cellpainting platemap --config configs/warmup.yaml
+  #   plate_map: data/raw/plate_map_main.csv
+  #   join_keys: [well_id]
+
+preprocessing:
+  normalization:
+    negative_control: negative     # так plate map позначає лунки DMSO
+    treatment_label: treatment
+
+warmup:
+  condition: condition_id
+  control_condition: DMSO
+  count_feature: null              # null → знайти "Nuclei Count wv1" за назвою
+  cv_threshold: 0.001              # 0,1 % як частка
+  correlation: 0.95
+  correlation_scope: all           # усі 52 лунки; 'control' — лише DMSO
+  ddof: 0                          # відкрите питання до організаторів
+  reproducibility_threshold: 0.8
+  group_by: stain                  # DNA / ER / RNA / AGP / Mito

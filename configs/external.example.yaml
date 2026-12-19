@@ -1,0 +1,31 @@
+# Template for data somebody else produced.
+# Run `cellpainting inspect --config this-file.yaml` first: it prints the columns
+# that look like features, the ones that look like identifiers, and the canonical
+# names that are still missing.
+task: preprocess
+source: external
+input: data/external/profiles.csv.gz
+output: runs
+
+schema:
+  level: well
+  mapping:                    # their column name -> our canonical name
+    Metadata_Sample: sample_id
+    Metadata_Plate: plate_id
+    Metadata_Well: well_id
+  prefixes: [Cells_, Nuclei_, Cytoplasm_]
+  targets: []
+  # plate_map: data/external/platemap.csv
+  # join_keys: [plate_id, well_id]
+
+preprocessing:
+  normalization:
+    strategy: robust
+    scope: all                # no controls annotated yet; exploration only
+
+# Fill this in for any dataset downloaded from the internet.
+# manifest:
+#   url: pinned original file URL
+#   terms: verified dataset terms
+#   subset: why this plate was chosen
+#   retrieved: 'YYYY-MM-DD'

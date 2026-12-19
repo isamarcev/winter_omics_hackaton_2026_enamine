@@ -1,0 +1,18 @@
+# Virtual environments and caches
+.venv*/
+.cache/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Local data and results: anchored to the project root, so src/cellpainting/data stays tracked
+/data/
+/runs/
+*.joblib
+
+# Secrets and editor state
+.env*
+.DS_Store
+.idea/

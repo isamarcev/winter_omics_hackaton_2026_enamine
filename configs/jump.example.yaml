@@ -1,0 +1,21 @@
+# Справжні профілі JUMP — шаблон, перевірений на двох плашках JUMP-Target-2.
+# Поклади плашки в data/external/ або вкажи свої шляхи списком.
+task: preprocess
+source: jump-target2
+input: data/external/*.parquet        # один файл, список файлів або маска
+output: runs
+
+schema:
+  level: well
+  mapping:
+    Metadata_Plate: plate_id
+    Metadata_Well: well_id
+    Metadata_Source: batch_id
+  sample_id_from: [plate_id, well_id] # у JUMP немає єдиного ключа лунки
+  drop_prefixes: [Image_]             # числові зведення по зображенню, не ознаки
+  targets: []
+
+preprocessing:
+  normalization:
+    strategy: robust
+    scope: all                        # контролі ще не розмічені: тільки розвідка

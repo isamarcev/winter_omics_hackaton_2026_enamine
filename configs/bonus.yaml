@@ -1,0 +1,42 @@
+# Бонус: механізм дії сполуки X на MDA-MB-231 (20 лунок × 19 ознак, 4 канали).
+# Профілі рахуються тим самим warm-up-пайплайном; далі — ранжування класів
+# механізму дії за доказами з configs/moa_classes.yaml.
+# Щоб прогнати тут лише warm-up — постав task: warmup.
+#
+#   uv run cellpainting generate --config configs/bonus.yaml
+#   uv run cellpainting run      --config configs/bonus.yaml
+task: moa
+source: enamine-mdamb231-synthetic
+input: data/raw/enamine_bonus_synthetic.parquet
+output: runs
+seed: 43
+
+generator:
+  kind: enamine
+  plate: bonus
+
+schema:
+  level: well
+  prefixes: ["Nuclei ", "Cells ", "Organelles "]
+  metadata: [row, column]
+  targets: []
+
+preprocessing:
+  normalization:
+    negative_control: negative
+    treatment_label: treatment
+
+warmup:
+  condition: condition_id
+  control_condition: DMSO
+  count_feature: null
+  cv_threshold: 0.001
+  correlation: 0.95
+  correlation_scope: all
+  ddof: 0
+  reproducibility_threshold: 0.8
+  group_by: stain
+
+bonus:
+  classes: configs/moa_classes.yaml
+  compound: Cmpd X

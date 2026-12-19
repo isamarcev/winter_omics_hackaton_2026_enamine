@@ -1,0 +1,94 @@
+# Бонус: докази за і проти кожного класу механізму дії.
+#
+# Цей файл — наукова частина, а не код. Його заповнюють біологи з посиланнями
+# на літературу; пайплайн лише рахує, які спостереження підтверджують клас, а
+# які йому суперечать. Поточні очікування — стартові гіпотези зі слайдів
+# організаторів, НЕ діагностичні правила: один і той самий фенотип буває в
+# кількох класів, а A і D можуть бути нерозрізненними за цими ознаками.
+#
+# observations: як спостереження рахується з профілю.
+#   object / stain / measurement — фільтр ознак (пусто = будь-що);
+#   значення = медіана z-score по відфільтрованих ознаках.
+# classes[].expects: up / down / any, вага і джерело.
+
+threshold: 1.0        # |z|, нижче якого спостереження вважається «без змін»
+
+observations:
+  - id: nuclear_area
+    label: Площа ядра
+    object: Nuclei
+    stain: DNA
+    measurement: area
+  - id: nuclear_shape
+    label: Форма ядра
+    object: Nuclei
+    stain: DNA
+    family: morphometry
+  - id: dna_intensity
+    label: Інтенсивність ДНК-сигналу
+    object: Nuclei
+    stain: DNA
+    family: intensity
+  - id: cell_area
+    label: Площа клітини
+    object: Cells
+    measurement: area
+  - id: rna_signal
+    label: РНК-сигнал
+    stain: RNA
+    family: intensity
+  - id: agp_signal
+    label: AGP (мембрана, Гольджі, актин)
+    stain: AGP
+  - id: mito_signal
+    label: Мітохондріальний сигнал
+    stain: Mito
+
+classes:
+  - id: A
+    label: Антимітотичні агенти (інгібітори динаміки мікротрубочок)
+    examples: [paclitaxel, nocodazole]
+    expects:
+      - {observation: nuclear_shape, direction: any, weight: 1.0,
+         note: "мультиполярні й фрагментовані ядра при зупинці мітозу"}
+      - {observation: cell_area, direction: down, weight: 0.5,
+         note: "округлення клітин у мітотичному арешті"}
+      - {observation: agp_signal, direction: any, weight: 0.5,
+         note: "перебудова актину; мікротрубочки прямо не фарбуються"}
+  - id: B
+    label: Епігенетичні модулятори (інгібітори гістондеацетилаз)
+    examples: [vorinostat, trichostatin A]
+    expects:
+      - {observation: nuclear_area, direction: up, weight: 1.0,
+         note: "декомпактизація хроматину"}
+      - {observation: dna_intensity, direction: down, weight: 0.5,
+         note: "нижча щільність сигналу при тій самій кількості ДНК"}
+      - {observation: rna_signal, direction: any, weight: 0.5,
+         note: "зміна транскрипційної активності"}
+  - id: C
+    label: Агенти, що пошкоджують ДНК (інгібітори топоізомераз)
+    examples: [etoposide, topotecan]
+    expects:
+      - {observation: nuclear_area, direction: up, weight: 1.0,
+         note: "збільшені ядра при зупинці в G2"}
+      - {observation: dna_intensity, direction: up, weight: 0.5,
+         note: "вогнища пошкодження і конденсований хроматин"}
+      - {observation: nuclear_shape, direction: any, weight: 0.5}
+  - id: D
+    label: Інгібітори мітотичних кіназ (Aurora, PLK)
+    examples: [alisertib, volasertib]
+    expects:
+      - {observation: nuclear_shape, direction: any, weight: 1.0,
+         note: "багатоядерність і аномальна морфологія ядра"}
+      - {observation: nuclear_area, direction: up, weight: 0.5,
+         note: "поліплоїдія після невдалого цитокінезу"}
+      - {observation: cell_area, direction: up, weight: 0.5}
+  - id: E
+    label: Інгібітори синтезу білка і шляху mTOR
+    examples: [cycloheximide, rapamycin]
+    expects:
+      - {observation: cell_area, direction: down, weight: 1.0,
+         note: "менший розмір клітини при пригніченні росту"}
+      - {observation: rna_signal, direction: down, weight: 1.0,
+         note: "менше рибосомної РНК і ядерець"}
+      - {observation: mito_signal, direction: any, weight: 0.5}

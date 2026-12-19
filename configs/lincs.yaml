@@ -1,0 +1,37 @@
+# LINCS Cell Painting (cpg0004): консенсус-профілі 1571 сполуки з анотацією MoA.
+# Референс для бонусу: лінія A549, CellProfiler — порівнюємо НАПРЯМОК змін
+# окремих ознак, а не вектори (див. docs/resources.md).
+#
+#   make reference      # таблиця напрямків по класах A–E
+#   uv run cellpainting inspect --config configs/lincs.yaml
+task: moa_reference
+source: lincs-cpg0004-a549
+input: data/external/lincs/2016_04_01_a549_48hr_batch1_consensus_modz_dmso.csv.gz
+output: runs
+
+schema:
+  level: well               # консенсус по плашках, один рядок на лунку plate map
+  mapping:
+    Metadata_Plate_Map_Name: plate_id
+    Metadata_pert_well: well_id
+    Metadata_broad_sample: compound_id
+    Metadata_dose_recode: dose
+    Metadata_moa: moa
+    Metadata_cell_id: cell_line
+  sample_id_from: [plate_id, well_id]
+  prefixes: [Cells_, Nuclei_, Cytoplasm_]
+  targets: [moa]
+
+preprocessing:
+  normalization:
+    strategy: none            # профілі вже нормовані відносно DMSO (modz)
+
+bonus:
+  classes: configs/moa_classes.yaml
+  reference: configs/lincs_reference.yaml
+
+manifest:
+  url: https://github.com/broadinstitute/lincs-cell-painting/tree/061870127481dcd73c29df85ebcfddeac2ed0828/consensus/2016_04_01_a549_48hr_batch1
+  terms: репозиторій BSD-3-Clause; умови самого набору cpg0004 звірити в Cell Painting Gallery
+  subset: batch 1, A549, 48 год, consensus MODZ відносно DMSO, усі ознаки без відбору
+  retrieved: '2026-12-19'

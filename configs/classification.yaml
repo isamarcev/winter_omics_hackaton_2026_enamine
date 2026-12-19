@@ -1,0 +1,29 @@
+# Mechanism classification on the synthetic fixture.
+# Question: do the classes generalize to compounds the model has never seen?
+task: classification
+source: synthetic
+input: data/raw/synthetic.parquet
+output: runs
+seed: 42
+
+schema:
+  level: well
+  prefixes: [Cells_]
+  targets: [moa]
+
+preprocessing:
+  selection:
+    max_missing: 0.4
+    correlation: 0.95
+  normalization:
+    strategy: standard
+    negative_control: negative
+
+classification:
+  target: moa
+  group: compound_id         # every replicate of a compound stays in one partition
+  models: [dummy, logistic, knn, forest]
+  selection_metric: macro_f1
+  metrics: [macro_f1, balanced_accuracy, average_precision, confusion, classes, support]
+  model_parameters:
+    logistic: {max_iter: 500}

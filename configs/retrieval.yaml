@@ -1,0 +1,29 @@
+# Replicate retrieval on the synthetic fixture.
+# Question: does another well of the same condition rank at the top?
+task: retrieval
+source: synthetic
+input: data/raw/synthetic.parquet
+output: runs
+seed: 42
+
+schema:
+  level: well
+  prefixes: [Cells_]
+  targets: [moa]
+
+preprocessing:
+  aggregation: median
+  selection:
+    max_missing: 0.4
+    correlation: 0.95
+  normalization:
+    strategy: standard
+    scope: controls          # fit on negative controls only
+    negative_control: negative
+    treatment_label: treatment
+
+retrieval:
+  metric: cosine
+  k: 5
+  relevance: condition_id
+  policies: [all, within_batch, cross_batch, cross_plate]

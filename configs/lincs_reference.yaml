@@ -1,0 +1,53 @@
+# Як із LINCS cpg0004 читається «що робить клас механізму дії».
+#
+# Наукова частина, а не код: які сполуки належать класу і яка ознака
+# CellProfiler відповідає якому спостереженню. id спостережень збігаються з
+# configs/moa_classes.yaml, щоб таблиці можна було покласти поруч.
+#
+# Значення в LINCS — MODZ-консенсус відносно DMSO в одиницях MAD контролю.
+# Хвости важкі, тому поріг вищий, ніж для наших z-score, а кожен клас
+# показується поруч із фоном: DMSO і вся бібліотека на тих самих дозах.
+
+threshold: 2.0        # |z|, нижче якого спостереження вважається «без змін»
+agreement: 0.6        # частка сполук класу, що мають погодитися щодо напрямку
+minimum_dose: 5       # dose_recode 5–6 ≈ 3,3–10 мкМ; нижчі дози здебільшого неактивні
+moa_column: moa
+control: DMSO
+
+# Необов'язково: назви сполук для таблиці по окремих сполуках.
+names:
+  file: data/external/lincs/repurposing_info_external_moa_map_resolved.tsv
+  key: broad_sample
+  name: pert_iname
+
+classes:
+  - {id: A, label: "Антимітотичні (динаміка мікротрубочок)",
+     pattern: "tubulin polymerization inhibitor|microtubule inhibitor|microtubule stabilizing agent"}
+  - {id: B, label: "Інгібітори гістондеацетилаз", pattern: "HDAC inhibitor"}
+  - {id: C, label: "Інгібітори топоізомераз", pattern: "topoisomerase inhibitor"}
+  - {id: D, label: "Інгібітори мітотичних кіназ (Aurora, PLK)",
+     pattern: "Aurora kinase inhibitor|PLK inhibitor"}
+  - {id: E, label: "Інгібітори синтезу білка і mTOR",
+     pattern: "mTOR inhibitor|protein synthesis inhibitor"}
+
+observations:
+  - {id: nuclear_area, label: "Площа ядра", features: [Nuclei_AreaShape_Area]}
+  - {id: nuclear_perimeter, label: "Периметр ядра", features: [Nuclei_AreaShape_Perimeter]}
+  # why: «форма» в moa_classes.yaml — одне спостереження; тут воно читається з
+  # form factor (1 = коло), а видовженість показана окремим рядком.
+  - {id: nuclear_shape, label: "Форма ядра (form factor, 1 = коло)",
+     features: [Nuclei_AreaShape_FormFactor]}
+  - {id: nuclear_eccentricity, label: "Видовженість ядра",
+     features: [Nuclei_AreaShape_Eccentricity]}
+  - {id: dna_intensity, label: "Середня інтенсивність ДНК у ядрі",
+     features: [Nuclei_Intensity_MeanIntensity_DNA]}
+  - {id: dna_content, label: "Сумарна інтенсивність ДНК у ядрі",
+     features: [Nuclei_Intensity_IntegratedIntensity_DNA]}
+  - {id: cell_area, label: "Площа клітини", features: [Cells_AreaShape_Area]}
+  - {id: cell_perimeter, label: "Периметр клітини", features: [Cells_AreaShape_Perimeter]}
+  - {id: rna_signal, label: "РНК-сигнал",
+     features: [Cells_Intensity_MeanIntensity_RNA, Nuclei_Intensity_MeanIntensity_RNA]}
+  - {id: agp_signal, label: "AGP (мембрана, Гольджі, актин)",
+     features: [Cells_Intensity_MeanIntensity_AGP]}
+  - {id: mito_signal, label: "Мітохондріальний сигнал",
+     features: [Cells_Intensity_MeanIntensity_Mito]}

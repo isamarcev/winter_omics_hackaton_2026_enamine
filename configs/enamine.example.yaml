@@ -1,0 +1,44 @@
+# Шаблон для справжніх даних Enamine. Скопіюй у configs/enamine.yaml і правь.
+#
+#   cp configs/enamine.example.yaml configs/enamine.yaml
+#   uv run cellpainting inspect --config configs/enamine.yaml   # що в файлі насправді
+#   uv run cellpainting run     --config configs/enamine.yaml
+#
+# Читаються CSV/TSV/TXT (роздільник `,` `;` або таб визначається сам, десяткова
+# кома теж), .xlsx (перший аркуш) і Parquet. Лунка приводиться до C02 з будь-якого
+# запису: C2, C02, "C - 2"; окремі Row і Column теж годяться — змапити їх у
+# row / column, і well_id збереться сам.
+# Невідомі лишаються лише назви колонок — вони позначені TODO.
+task: warmup
+source: enamine-4t1
+input: data/raw/enamine_main.csv          # TODO: шлях до файлу організаторів
+output: runs
+seed: 42
+
+schema:
+  level: well
+  prefixes: ["Nuclei ", "Cells ", "Organelles "]
+  mapping: {}                              # TODO: напр. {Well: well_id}
+  sample_id_from: [well_id]                # один планшет: лунка і є ключ
+  metadata: [row, column]
+  targets: []
+  # Якщо в таблиці немає сполуки й дози — згенеруй розкладку і підключи її:
+  #   uv run cellpainting platemap --config configs/enamine.yaml
+  plate_map: data/raw/plate_map_main.csv
+  join_keys: [well_id]
+
+preprocessing:
+  normalization:
+    negative_control: negative
+    treatment_label: treatment
+
+warmup:
+  condition: condition_id
+  control_condition: DMSO
+  count_feature: null                      # TODO: вписати точну назву з файлу
+  cv_threshold: 0.001
+  correlation: 0.95
+  correlation_scope: all
+  ddof: 0
+  reproducibility_threshold: 0.8
+  group_by: stain
