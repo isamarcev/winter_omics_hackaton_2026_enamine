@@ -165,3 +165,8 @@ def test_the_injected_widget_carries_the_pin_mode_control():
     assert "#c-" in page or "c-([0-9a-f]+)" in page
     tasks_only = inject_widget("<html><body></body></html>", "/comments", anchors=False)
     assert '"anchors": false' in tasks_only
+
+
+def test_the_widget_links_the_header_logo_to_the_home_page():
+    page = inject_widget("<html><body><header class='masthead'></header></body></html>", PAGE)
+    assert "linkMasthead" in page and "link.href = '/'" in page

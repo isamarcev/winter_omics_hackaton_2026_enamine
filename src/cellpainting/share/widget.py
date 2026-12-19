@@ -667,7 +667,20 @@ WIDGET_SCRIPT = r"""
       });
     });
   }
+  // The header is generated for offline reports too, so the link home is added here,
+  // where a dashboard is known to exist.
+  function linkMasthead() {
+    var head = document.querySelector('.masthead');
+    if (!head || head.closest('a')) return;
+    var link = document.createElement('a');
+    link.href = '/';
+    link.title = 'На головну';
+    link.style.cssText = 'display:block;color:inherit;text-decoration:none';
+    head.parentNode.insertBefore(link, head);
+    link.appendChild(head);
+  }
   function start() {
+    linkMasthead();
     wireStatusButtons();
     wireTasks();
     if (!cfg.page || cfg.anchors === false) return;
