@@ -23,7 +23,8 @@ observations:
     label: Форма ядра
     object: Nuclei
     stain: DNA
-    family: morphometry
+    # why: вся морфометрія включала б і площу — тоді «форма» повторює «площу».
+    measurement: form factor
   - id: dna_intensity
     label: Інтенсивність ДНК-сигналу
     object: Nuclei
