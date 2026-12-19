@@ -387,7 +387,7 @@ class ShareApp:
             return _error("Такого маршруту немає", HTTPStatus.NOT_FOUND)
         author = payload.get("author")
         if parts[1] == "status":
-            self.tasks.set_status(parts[0], payload.get("status"), author)
+            self.tasks.set_status(parts[0], payload.get("status"), author, payload.get("note"))
         else:
             self.tasks.set_step(parts[0], payload.get("step"), payload.get("checked"), author)
         return _json({"ok": True})

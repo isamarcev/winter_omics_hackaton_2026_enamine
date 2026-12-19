@@ -40,6 +40,7 @@ MAX_TASKS = 200
 MAX_TITLE_LENGTH = 300
 MAX_LABEL_LENGTH = 120
 MAX_SECTION_LENGTH = 6000
+MAX_RESULT_LENGTH = 4000
 MAX_ITEMS_PER_TASK = 50
 
 
@@ -65,6 +66,10 @@ class Task:
         steps_done: one flag per step.
         updated_by: who changed the task last, if anyone did.
         updated_at: when that happened.
+        result: what came out of the task, as written by whoever changed its status last
+            with a note; empty when nobody wrote one.
+        result_by: who wrote the result.
+        result_at: when that happened.
     """
 
     id: str
@@ -80,6 +85,9 @@ class Task:
     steps_done: list[bool] = field(default_factory=list)
     updated_by: str = ""
     updated_at: str = ""
+    result: str = ""
+    result_by: str = ""
+    result_at: str = ""
 
     @property
     def is_open(self) -> bool:
@@ -188,6 +196,12 @@ def fold_task_events(tasks: list[Task], events: list[dict[str, Any]]) -> list[Ta
         name, step = event.get("event"), event.get("step")
         if name == EVENT_STATUS and event.get("status") in TASK_STATUSES:
             task.status = event["status"]
+            note = event.get("note")
+            if isinstance(note, str) and note.strip():
+                # why: a later status change without a note keeps the last written result
+                task.result = note.strip()
+                task.result_by = str(event.get("author", ""))
+                task.result_at = str(event.get("at", ""))
         elif name == EVENT_STEP and isinstance(step, int) and 0 <= step < len(task.steps):
             task.steps_done[step] = bool(event.get("checked"))
         else:
@@ -256,16 +270,27 @@ class TaskStore:
             raise TaskError("Такого завдання немає")
         return found
 
-    def set_status(self, task_id: str, status: Any, author: Any = "") -> None:
-        """Record a new status of a task.
+    def set_status(self, task_id: str, status: Any, author: Any = "", note: Any = "") -> None:
+        """Record a new status of a task, optionally with what came out of it.
+
+        Args:
+            task_id: the task.
+            status: one of :data:`TASK_STATUSES`.
+            author: who changes it.
+            note: the result in the person's own words; shown on the task card.
 
         Raises:
             TaskError: the task or the status is unknown.
+            CommentError: the note is not a string or is too long.
         """
         if status not in TASK_STATUSES:
             raise TaskError("status: очікується todo, in_progress або done")
         self._task(task_id)
-        self._append({"event": EVENT_STATUS, "task": task_id, "status": status}, author)
+        event = {"event": EVENT_STATUS, "task": task_id, "status": status}
+        text = clean_text("" if note is None else note, MAX_RESULT_LENGTH, "note", False)
+        if text:
+            event["note"] = text
+        self._append(event, author)
 
     def set_step(self, task_id: str, step: Any, checked: Any, author: Any = "") -> None:
         """Record that a step was ticked or unticked.

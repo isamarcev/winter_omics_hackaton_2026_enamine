@@ -51,6 +51,17 @@ def _steps(task: Task) -> str:
     return f"<div class='label'>Кроки</div><ul class='steps'>{items}</ul>"
 
 
+def _result(task: Task) -> str:
+    """What came out of the task, in the words of whoever closed it."""
+    if not task.result:
+        return ""
+    who = f"{task.result_by} · {task.result_at[:16].replace('T', ' ')}"
+    return (
+        f"<div class='label'>Результат</div><div class='text'>{render_text(task.result)}"
+        f"<br><span class='muted'>{html.escape(who)}</span></div>"
+    )
+
+
 def _task_card(task: Task, titles: dict[str, str]) -> str:
     """One expandable task; its id is also the key comments attach to."""
     sections = "".join(
@@ -70,7 +81,7 @@ def _task_card(task: Task, titles: dict[str, str]) -> str:
         f"data-task-card='{key}'><summary data-cslot>"
         f"<span class='badge {STATUS_BADGES[task.status]}'>{TASK_STATUSES[task.status]}</span> "
         f"<b>{html.escape(task.title)}</b>{badge}<span class='muted'>{progress}</span></summary>"
-        f"{sections}{_steps(task)}"
+        f"{sections}{_steps(task)}{_result(task)}"
         f"{f"<div class='label'>Що відкрити</div><p>{links}</p>" if links else ''}"
         f"{_status_controls(task)}</details>"
     )

@@ -818,7 +818,15 @@ WIDGET_SCRIPT = r"""
     });
     document.querySelectorAll('[data-task-status]').forEach(function (button) {
       button.addEventListener('click', function () {
-        taskPost(button.dataset.taskId, 'status', { status: button.dataset.taskStatus });
+        var body = { status: button.dataset.taskStatus };
+        if (body.status === 'done') {
+          // why: a closed task with no trace of its answer leaves the team guessing what came out
+          var note = prompt('Що вийшло? Напишіть результат або де його знайти. '
+            + 'Можна лишити порожнім.', '');
+          if (note === null) return;
+          body.note = note;
+        }
+        taskPost(button.dataset.taskId, 'status', body);
       });
     });
     document.querySelectorAll('[data-task-step]').forEach(function (box) {

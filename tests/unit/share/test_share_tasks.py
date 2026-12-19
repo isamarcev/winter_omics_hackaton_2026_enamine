@@ -119,6 +119,22 @@ def test_status_and_steps_round_trip_through_the_api(app, cookie):
     assert len(lines) == 4 and json.loads(lines[0])["author"] == "Ліза"
 
 
+def test_a_result_note_is_kept_with_the_task_and_shown_on_its_card(app, cookie):
+    write_tasks(app.runs_root)
+    closed = {"status": "done", "author": "Ліза", "note": " Причину <b>не</b> розділити "}
+    assert post(app, "/api/tasks/first/status", closed, cookie).status == 200
+    assert post(app, "/api/tasks/first/status", {"status": "in_progress"}, cookie).status == 200
+
+    (first,) = [task for task in read_tasks(app.runs_root)[0] if task.id == "first"]
+    assert first.status == "in_progress"
+    assert (first.result, first.result_by) == ("Причину <b>не</b> розділити", "Ліза")
+    page = get(app, "/tasks", cookie).body.decode("utf-8")
+    assert "Результат" in page and "Причину &lt;b&gt;не&lt;/b&gt; розділити" in page
+    too_long = {"status": "done", "note": "a" * 5000}
+    assert post(app, "/api/tasks/first/status", too_long, cookie).status == 400
+    assert post(app, "/api/tasks/first/status", {"status": "done", "note": 5}, cookie).status == 400
+
+
 def test_invalid_task_writes_are_refused_and_not_logged(app, cookie):
     write_tasks(app.runs_root)
     assert post(app, "/api/tasks/first/status", {"status": "done"}).status == 401
