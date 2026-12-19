@@ -10,6 +10,7 @@ from cellpainting.analysis.density import (
     compare_rankings,
     count_dependence,
     density_independent_features,
+    within_condition_dependence,
 )
 from cellpainting.analysis.dose_response import (
     direction_consistency,
@@ -100,13 +101,48 @@ def test_count_dependence_ranks_the_density_driven_feature_first():
     dependence = count_dependence(processed, counts)
     assert dependence.feature.iloc[0] == "density"
     assert dependence.abs_correlation.iloc[0] == pytest.approx(1.0)
-    assert density_independent_features(dependence, threshold=0.8) == ["shape"]
+
+
+def _plate_with_a_treatment_effect() -> tuple[pd.DataFrame, pd.Series, pd.Series]:
+    """Two conditions of six wells: the treatment halves the count and shifts both features."""
+    conditions = pd.Series(["control"] * 6 + ["treated"] * 6)
+    wobble = np.array([-0.3, -0.2, -0.1, 0.1, 0.2, 0.3])
+    counts = pd.Series(np.concatenate([1000 * np.exp(wobble), 500 * np.exp(wobble)]))
+    scatter = np.array([0.02, -0.03, 0.01, -0.01, 0.03, -0.02])
+    processed = pd.DataFrame(
+        {
+            # follows the count well by well, inside each condition
+            "density": np.concatenate([wobble, wobble]) + np.tile(scatter, 2),
+            # changed by the treatment only: unrelated to the count inside a condition
+            "treatment": np.concatenate([scatter, 5 + scatter[::-1]]),
+        }
+    )
+    return processed, counts, conditions
+
+
+def test_the_within_condition_test_separates_density_from_treatment():
+    processed, counts, conditions = _plate_with_a_treatment_effect()
+    # across wells the treated feature correlates with the count more than the dense one
+    across = count_dependence(processed, counts, "pearson").set_index("feature").abs_correlation
+    assert across["treatment"] > 0.8 > across["density"]
+    within = within_condition_dependence(processed, counts, conditions)
+    assert density_independent_features(within, alpha=0.01) == ["treatment"]
+    by_feature = within.set_index("feature")
+    assert by_feature.loc["density", "within_condition_r"] > 0.9
 
 
 def test_everything_density_driven_is_an_error_not_an_empty_profile():
-    dependence = count_dependence(pd.DataFrame({"f": [1.0, 2.0, 3.0]}), pd.Series([1.0, 2.0, 3.0]))
+    processed, counts, conditions = _plate_with_a_treatment_effect()
+    within = within_condition_dependence(processed[["density"]], counts, conditions)
     with pytest.raises(EvaluationError):
-        density_independent_features(dependence, threshold=0.8)
+        density_independent_features(within, alpha=0.01)
+
+
+def test_the_within_condition_test_needs_replicates():
+    with pytest.raises(EvaluationError):
+        within_condition_dependence(
+            pd.DataFrame({"f": [1.0, 2.0]}), pd.Series([10.0, 20.0]), pd.Series(["a", "b"])
+        )
 
 
 def test_rank_shift_is_reported_in_both_directions():

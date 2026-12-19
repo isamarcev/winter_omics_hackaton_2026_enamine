@@ -42,8 +42,9 @@ analysis:
   similarity_metrics: [pearson, cosine]
   neighbours: 2
   top_features: 10
-  density_threshold: 0.8         # |r| з кількістю клітин, вище якого ознака
-  density_method: spearman       # відкладається в pipeline C
+  density_method: spearman       # описова кореляція по всіх лунках (count-dependence.csv)
+  density_alpha: 0.01            # рівень значущості тесту всередині умови: ознака
+                                 # «іде за щільністю» і відкладається в pipeline C
   embeddings: [pca, tsne, umap]  # карти лунок; лише для очей
   embedding_neighbours: 8        # perplexity t-SNE і n_neighbors UMAP; на 52 лунках
                                  # інше значення перемальовує картинку — це обмеження

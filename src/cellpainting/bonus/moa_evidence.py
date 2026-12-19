@@ -16,6 +16,7 @@ unavailable, and the ranking says so.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -131,29 +132,37 @@ def _expectation(entry: dict[str, Any], known: set[str]) -> Expectation:
     return expectation
 
 
-def read_observations(profile: pd.Series, book: EvidenceBook) -> pd.DataFrame:
+def read_observations(
+    profile: pd.Series, book: EvidenceBook, thresholds: Mapping[str, float] | None = None
+) -> pd.DataFrame:
     """Score every declared observation against one condition profile.
 
     Args:
         profile: z-scores of one condition, indexed by feature name.
-        book: the declared observations and thresholds.
+        book: the declared observations and the fixed threshold.
+        thresholds: a threshold per observation id, measured on the controls;
+            an observation without one falls back to the book's fixed value.
 
     Returns:
         One row per observation: how many features it covers, the median
-        z-score, and ``up`` / ``down`` / ``unchanged`` / ``unavailable``.
+        z-score, the threshold it was held against, and ``up`` / ``down`` /
+        ``unchanged`` / ``unavailable``.
     """
+    limits = thresholds or {}
     records = []
     for observation in book.observations:
         features = observation.matches(list(profile.index))
         values = profile[features].dropna() if features else pd.Series(dtype=float)
         median = float(values.median()) if not values.empty else float("nan")
+        threshold = float(limits.get(observation.id, book.threshold))
         records.append(
             {
                 "observation": observation.id,
                 "label": observation.label,
                 "features": len(features),
                 "median_z": median,
-                "state": _state(median, book.threshold, bool(features)),
+                "threshold": threshold,
+                "state": _state(median, threshold, bool(features)),
             }
         )
     return pd.DataFrame(records)

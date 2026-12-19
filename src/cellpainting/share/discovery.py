@@ -86,6 +86,7 @@ HEADLINES: dict[str, tuple[tuple[str, str], ...]] = {
     "moa": (
         # why: with a zero margin a single "leader" is an artefact of sort order.
         ("score.B", "бал класу B (HDAC)"),
+        ("score.C", "бал класу C (топоізомерази)"),
         ("score.D", "бал класу D (Aurora/PLK)"),
         ("margin_over_second", "відрив першого від другого"),
         ("min_count_percent_of_control", "клітин на найвищій дозі, % від DMSO"),

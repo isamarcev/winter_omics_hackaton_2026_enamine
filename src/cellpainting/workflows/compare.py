@@ -29,6 +29,7 @@ from cellpainting.analysis.density import (
     compare_rankings,
     count_dependence,
     density_independent_features,
+    within_condition_dependence,
 )
 from cellpainting.analysis.dose_response import direction_consistency, dose_response
 from cellpainting.analysis.embedding import embed
@@ -361,8 +362,14 @@ def _density_sensitivity(
     feature = context.config.warmup.count_feature or find_count_feature(table.features)
     if feature is None:
         raise WorkflowError("No cell-count feature; name it in warmup.count_feature")
-    dependence = count_dependence(processed, table.frame[feature], settings.density_method)
-    kept = density_independent_features(dependence, settings.density_threshold)
+    counts = table.frame[feature]
+    within = within_condition_dependence(processed, counts, conditions)
+    # why: the across-well correlation is kept as a description; the decision is the
+    # within-condition test, where the treatment cannot stand in for the density.
+    dependence = count_dependence(processed, counts, settings.density_method).merge(
+        within, on="feature"
+    )
+    kept = density_independent_features(within, settings.density_alpha)
     reduced = processed[kept].groupby(conditions, sort=False).median()
     reduced_effects = effect_table(reduced)
     return {
@@ -439,7 +446,7 @@ def _metrics(
         "null_threshold": round(float(significance.null_threshold.iloc[0]), 3),
         "alpha": analysis.alpha,
         "density_independent_features": int(len(sensitivity["features_kept"])),
-        "density_threshold": analysis.density_threshold,
+        "density_alpha": analysis.density_alpha,
         "max_rank_shift": int(ranking.rank_shift.abs().max()),
         "effect_rms": effects.effect_rms.round(3).to_dict(),
         "effect_group_balanced": effects.get("effect_group_balanced", pd.Series(dtype=float))

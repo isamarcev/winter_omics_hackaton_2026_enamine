@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from cellpainting.analysis.dose_response import direction_consistency, dose_response, sort_doses
+from cellpainting.analysis.dose_response import direction_consistency, dose_response
 from cellpainting.analysis.null_model import effect_significance
 from cellpainting.analysis.pooled_scale import (
     control_sensitivity,
@@ -114,7 +114,9 @@ def robust_extension(
     figures = dose_response_figure(
         effects[treated], compounds, doses, run, context.config.source, "dose response pooled"
     )
-    axis = _shared_axis(context, table, profiles.loc[treated], compounds, doses)
+    # why: a profile inside the noise has no direction worth averaging into an axis.
+    clear = significance.set_index("condition_id").above_noise.loc[profiles.index[treated]]
+    axis = _shared_axis(context, table, profiles.loc[treated], compounds, doses, clear)
     return RobustExtension(
         effects=effects,
         metrics={**_metrics(effects, significance, response, sensitivity), **axis["metrics"]},
@@ -198,25 +200,19 @@ def _notes(
     )
 
 
-def _axis_mask(compounds: pd.Series, doses: pd.Series, skip: int) -> pd.Series:
-    """Which conditions may define a shared axis: all but the weakest doses of a compound."""
-    ranks = pd.Series(0, index=compounds.index)
-    for _, rows in doses.groupby(compounds.to_numpy(), sort=False):
-        order = sort_doses(list(rows))
-        ranks.loc[rows.index] = rows.map(order.index)
-    return ranks.ge(skip)
-
-
 def _shared_axis(
     context: WorkflowContext,
     table: ProfileTable,
     profiles: pd.DataFrame,
     compounds: pd.Series,
     doses: pd.Series,
+    mask: pd.Series,
 ) -> dict[str, object]:
-    """Split the pooled profiles into the shared response and each compound's remainder."""
-    settings, warmup = context.config.analysis, context.config.warmup
-    mask = _axis_mask(compounds, doses, settings.shared_axis_skip_doses)
+    """Split the pooled profiles into the shared response and each compound's remainder.
+
+    ``mask`` says which conditions clear the noise threshold; only those define an axis.
+    """
+    warmup = context.config.warmup
     if compounds[mask.to_numpy()].nunique() < 2:
         logger.info("fewer than two compounds with a usable dose; skipping the shared axis")
         return {"metrics": {}, "notes": "", "figures": []}

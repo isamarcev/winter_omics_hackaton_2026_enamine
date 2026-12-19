@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
 import pandas as pd
+from scipy import stats
 
 from cellpainting.exceptions import EvaluationError
 
@@ -51,26 +53,75 @@ def count_dependence(
     return frame.sort_values("abs_correlation", ascending=False, ignore_index=True)
 
 
-def density_independent_features(dependence: pd.DataFrame, threshold: float = 0.8) -> list[str]:
-    """Features whose dependence on the cell count stays below the threshold.
+def within_condition_dependence(
+    processed: pd.DataFrame, counts: pd.Series, conditions: pd.Series
+) -> pd.DataFrame:
+    """Test whether each feature follows the cell count between wells treated alike.
+
+    Across conditions the count falls because of the compounds, so a plain
+    correlation cannot tell "depends on density" from "changed by the same
+    treatment". Inside a condition the treatment is the same: every well has
+    the mean of its own condition removed, and what is left is the
+    well-to-well link with the number of cells.
 
     Args:
-        dependence: the table from :func:`count_dependence`.
-        threshold: absolute correlation above which a feature is set aside.
+        processed: wells by features, on any per-feature linear scale.
+        counts: the cell count of each well, aligned with ``processed``.
+        conditions: the condition of each well, aligned with ``processed``.
 
     Returns:
-        The surviving feature names, strongest-dependence first removed.
+        One row per feature: the within-condition correlation with the log
+        count and its two-sided p-value, strongest link first.
+
+    Raises:
+        EvaluationError: misaligned inputs, a non-positive count, or too few
+            replicates for the count to vary inside a condition.
+    """
+    if not len(processed) == len(counts) == len(conditions):
+        raise EvaluationError("Counts and conditions are not aligned with the profiles")
+    labels = conditions.to_numpy()
+    values = counts.to_numpy(dtype=float)
+    if np.any(values <= 0):
+        raise EvaluationError("The within-condition density test needs positive cell counts")
+    log_count = pd.Series(np.log(values), index=processed.index)
+    inside_count = log_count - log_count.groupby(labels).transform("mean")
+    inside = processed - processed.groupby(labels).transform("mean")
+    freedom = len(processed) - len(set(labels)) - 1
+    if freedom < 1 or float(inside_count.abs().max()) == 0.0:
+        raise EvaluationError("The cell count does not vary inside the conditions")
+    correlation = inside.corrwith(inside_count).fillna(0.0).clip(-1.0, 1.0)
+    with np.errstate(divide="ignore"):
+        t_value = correlation * np.sqrt(freedom / (1 - correlation**2))
+    frame = pd.DataFrame(
+        {
+            "feature": correlation.index,
+            "within_condition_r": correlation.to_numpy(),
+            "within_condition_p": 2 * stats.t.sf(np.abs(t_value.to_numpy()), freedom),
+        }
+    )
+    return frame.sort_values("within_condition_p", ignore_index=True)
+
+
+def density_independent_features(dependence: pd.DataFrame, alpha: float = 0.01) -> list[str]:
+    """Features with no significant link to the cell count inside the conditions.
+
+    Args:
+        dependence: the table from :func:`within_condition_dependence`.
+        alpha: significance level below which a feature is set aside.
+
+    Returns:
+        The surviving feature names.
 
     Raises:
         EvaluationError: nothing survives, which makes the comparison empty.
     """
-    kept = dependence.loc[dependence.abs_correlation < threshold, "feature"].tolist()
+    kept = dependence.loc[dependence.within_condition_p >= alpha, "feature"].tolist()
     if not kept:
         raise EvaluationError(
-            f"Every feature correlates with the cell count above {threshold}; "
-            "raise analysis.density_threshold or report the full profile only"
+            "Every feature follows the cell count inside the conditions; "
+            "report the full profile only"
         )
-    logger.info("%d of %d features are below the density threshold", len(kept), len(dependence))
+    logger.info("%d of %d features do not follow the cell count", len(kept), len(dependence))
     return kept
 
 

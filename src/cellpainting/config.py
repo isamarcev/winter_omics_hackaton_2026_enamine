@@ -213,19 +213,17 @@ class AnalysisConfig:
     similarity_metrics: list[str] = field(default_factory=lambda: ["pearson", "cosine"])
     neighbours: int = 2
     top_features: int = 10
-    density_threshold: float = 0.8
+    #: Correlation used for the descriptive across-well table in ``count-dependence.csv``.
     density_method: str = "spearman"
+    #: Significance level of the within-condition test that marks a feature as
+    #: following the cell count; a chance of a false mark per feature, not an effect size.
+    density_alpha: float = 0.01
     null_draws: int = 2000
     alpha: float = 0.05
     embeddings: list[str] = field(default_factory=lambda: ["pca", "tsne", "umap"])
     embedding_neighbours: int = 8
-    #: Weakest doses of each compound left out when the shared axis is estimated:
-    #: a profile that does not clear the noise has no direction worth averaging.
-    shared_axis_skip_doses: int = 1
 
     def __post_init__(self) -> None:
-        if self.shared_axis_skip_doses < 0:
-            raise ConfigError("analysis.shared_axis_skip_doses must not be negative")
         unknown_embeddings = set(self.embeddings) - EMBEDDINGS
         if unknown_embeddings:
             raise ConfigError(f"Unknown embeddings: {sorted(unknown_embeddings)}")
@@ -240,8 +238,8 @@ class AnalysisConfig:
             raise ConfigError(f"Unknown similarity metrics: {sorted(unknown)}")
         if min(self.neighbours, self.top_features) < 1:
             raise ConfigError("analysis.neighbours and .top_features must be at least 1")
-        if not 0.0 < self.density_threshold <= 1.0:
-            raise ConfigError("analysis.density_threshold must be between 0 and 1")
+        if not 0.0 < self.density_alpha < 1.0:
+            raise ConfigError("analysis.density_alpha must be between 0 and 1")
         if self.density_method not in {"spearman", "pearson"}:
             raise ConfigError("analysis.density_method must be spearman or pearson")
 

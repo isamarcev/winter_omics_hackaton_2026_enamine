@@ -84,8 +84,12 @@ def test_the_shared_axis_splits_every_treated_condition(comparison):
     summary = pd.read_csv(comparison / "tables" / "shared-axis.csv")
     assert len(summary) == 12
     assert summary.shared_fraction.between(0, 1).all()
-    assert summary.groupby("compound_id").defines_axis.sum().eq(2).all()  # weakest dose left out
-    assert set(summary.loc[~summary.defines_axis, "dose"]) == {"EC20"}
+    # only conditions that clear the pooled noise threshold may define an axis
+    clear = pd.read_csv(comparison / "tables" / "effect-significance-pooled.csv").set_index(
+        "condition_id"
+    )
+    assert (summary.defines_axis == clear.above_noise.loc[summary.condition_id].to_numpy()).all()
+    assert summary.defines_axis.any()
     for name in (
         "shared-axis-residuals.csv",
         "shared-axis-residual-groups.csv",
@@ -162,6 +166,8 @@ def test_the_density_check_compares_two_rankings(comparison):
     sensitivity = pd.read_csv(comparison / "tables" / "density-sensitivity.csv")
     assert len(sensitivity) == 13
     assert set(sensitivity.columns) >= {"effect_full", "effect_density_independent", "rank_shift"}
+    dependence = pd.read_csv(comparison / "tables" / "count-dependence.csv")
+    assert {"correlation", "within_condition_r", "within_condition_p"} <= set(dependence.columns)
 
 
 def test_the_bonus_ranks_every_class_and_admits_what_is_missing(tmp_path):
@@ -183,3 +189,8 @@ def test_the_bonus_ranks_every_class_and_admits_what_is_missing(tmp_path):
     assert len(observations) == 3 * 7  # three doses by seven declared observations
     assert observations.features.ge(0).all()
     assert set(observations.state) <= {"up", "down", "unchanged", "unavailable"}
+    # the threshold of each observation is measured on the controls, not fixed
+    noise = pd.read_csv(run / "tables" / "moa-observation-noise.csv").set_index("observation")
+    measured = observations[observations.features.gt(0)]
+    assert (measured.threshold == noise.noise_threshold.loc[measured.observation].to_numpy()).all()
+    assert noise.noise_threshold.gt(0).all() and noise.noise_threshold.nunique() > 1

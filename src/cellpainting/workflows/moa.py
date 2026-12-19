@@ -33,8 +33,9 @@ from cellpainting.bonus.moa_evidence import (
     rank_classes,
     read_observations,
 )
+from cellpainting.bonus.noise import observation_noise
 from cellpainting.bonus.reference import CONTROL, LIBRARY
-from cellpainting.exceptions import WorkflowError
+from cellpainting.exceptions import EvaluationError, WorkflowError
 from cellpainting.features import count_feature as find_count_feature
 from cellpainting.profiling.cell_count import cell_count_summary
 from cellpainting.reporting.figures import well_strip_figure
@@ -56,7 +57,9 @@ def run(context: WorkflowContext) -> WorkflowResult:
     profiles = processed.groupby(conditions, sort=False).median()
 
     treated = _treated_conditions(table, profiles, warmup, bonus)
-    observations, evidence, rankings = _per_condition(profiles.loc[treated], book)
+    noise = _observation_noise(context, preprocessor.features, treated, book)
+    thresholds = None if noise is None else noise.set_index("observation").noise_threshold.to_dict()
+    observations, evidence, rankings = _per_condition(profiles.loc[treated], book, thresholds)
     consensus = _consensus(rankings)
     counts = cell_count_summary(
         table.frame,
@@ -72,17 +75,57 @@ def run(context: WorkflowContext) -> WorkflowResult:
         ("moa-ranking.csv", rankings),
         ("moa-consensus.csv", consensus),
         ("cell-count.csv", counts),
+        ("moa-observation-noise.csv", noise),
     ):
-        context.run.table(name, frame)
+        if frame is not None:
+            context.run.table(name, frame)
 
     derived = _derived(context, treated)
     return WorkflowResult(
-        metrics={**_metrics(consensus, observations, counts, book), **derived["metrics"]},
+        metrics={**_metrics(consensus, observations, counts, noise), **derived["metrics"]},
         processed=processed,
         preprocessor=preprocessor,
-        notes=_notes(consensus, observations) + derived["notes"],
+        notes=_notes(consensus, observations) + _threshold_note(noise, book) + derived["notes"],
         sidecars={"moa_classes": bonus.classes, "reference_directions": derived["reference"]},
         figures=derived["figures"],
+    )
+
+
+def _observation_noise(
+    context: WorkflowContext, features: list[str], treated: list[str], book: EvidenceBook
+) -> pd.DataFrame | None:
+    """Thresholds measured on the control wells, or nothing when they are too few."""
+    warmup, frame = context.config.warmup, context.table.frame
+    conditions = frame[warmup.condition]
+    controls = frame.loc[conditions.eq(warmup.control_condition), features].astype(float)
+    # why: as many controls pose as a condition as a real condition has wells.
+    replicates = int(conditions[conditions.isin(treated)].value_counts().median())
+    try:
+        return observation_noise(
+            controls.fillna(controls.median()),
+            book,
+            replicates,
+            context.config.analysis.alpha,
+            warmup.ddof,
+            context.config.seed,
+        )
+    except EvaluationError as error:
+        logger.warning("observation thresholds fall back to the fixed value: %s", error)
+        return None
+
+
+def _threshold_note(noise: pd.DataFrame | None, book: EvidenceBook) -> str:
+    """Which threshold decided "changed", in a sentence for the report."""
+    if noise is None:
+        return (
+            f" Поріг «змінилось» — фіксований |z| ≥ {book.threshold:g}: контрольних лунок "
+            "замало, щоб виміряти шум."
+        )
+    low, high = noise.noise_threshold.min(), noise.noise_threshold.max()
+    return (
+        " Поріг «змінилось» для кожного спостереження виміряно на контрольних лунках "
+        f"({int(noise.control_conditions.iloc[0])} умов, складених лише з DMSO): "
+        f"від {low:.2f} до {high:.2f}."
     )
 
 
@@ -179,12 +222,12 @@ def _treated_conditions(table, profiles: pd.DataFrame, warmup, bonus) -> list[st
 
 
 def _per_condition(
-    profiles: pd.DataFrame, book: EvidenceBook
+    profiles: pd.DataFrame, book: EvidenceBook, thresholds: dict[str, float] | None = None
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Observations, evidence and ranking for every condition, stacked."""
     observations, evidence, rankings = [], [], []
     for condition, profile in profiles.iterrows():
-        seen = read_observations(profile, book)
+        seen = read_observations(profile, book, thresholds)
         verdicts = evidence_matrix(seen, book)
         ranked = rank_classes(verdicts)
         for frame in (seen, verdicts, ranked):
@@ -227,7 +270,10 @@ def _count_feature(table) -> str:
 
 
 def _metrics(
-    consensus: pd.DataFrame, observations: pd.DataFrame, counts: pd.DataFrame, book: EvidenceBook
+    consensus: pd.DataFrame,
+    observations: pd.DataFrame,
+    counts: pd.DataFrame,
+    noise: pd.DataFrame | None,
 ) -> dict:
     """Headline numbers: the leader, the margin, and how much was measurable."""
     leader = consensus.iloc[0]
@@ -238,7 +284,11 @@ def _metrics(
         "leading_score": float(leader.score),
         "margin_over_second": margin,
         "classes": int(len(consensus)),
-        "observation_threshold": book.threshold,
+        "observation_threshold_rule": "fixed" if noise is None else "control noise",
+        "observation_thresholds": observations.groupby("observation", sort=False)
+        .threshold.first()
+        .round(3)
+        .to_dict(),
         "measurable_observations": round(float(measurable), 3),
         "min_count_percent_of_control": float(counts.count_percent_of_control.min()),
         "score": consensus.set_index("class_id").score.to_dict(),
