@@ -67,6 +67,24 @@ def test_observations_read_the_declared_features(book):
     assert observations.loc["mito_signal", "features"] == 0
 
 
+def test_an_observation_with_its_own_threshold_is_held_against_it(tmp_path):
+    strict = {**BOOK, "observations": [{**BOOK["observations"][0], "threshold": 3.5}]}
+    strict["classes"] = [BOOK["classes"][1]]
+    path = tmp_path / "strict.yaml"
+    path.write_text(yaml.safe_dump(strict, allow_unicode=True))
+    seen = read_observations(PROFILE, load_evidence_book(path)).set_index("observation")
+    assert seen.loc["nuclear_area", "threshold"] == 3.5
+    assert seen.loc["nuclear_area", "state"] == "unchanged"  # 3.0 would be "up" at 1.0
+
+
+def test_a_threshold_must_be_positive(tmp_path):
+    broken = {**BOOK, "observations": [{**BOOK["observations"][0], "threshold": 0}]}
+    path = tmp_path / "broken.yaml"
+    path.write_text(yaml.safe_dump(broken, allow_unicode=True))
+    with pytest.raises(ConfigError):
+        load_evidence_book(path)
+
+
 def test_evidence_separates_support_from_contradiction(book):
     evidence = evidence_matrix(read_observations(PROFILE, book), book)
     verdicts = evidence.set_index(["class_id", "observation"]).verdict

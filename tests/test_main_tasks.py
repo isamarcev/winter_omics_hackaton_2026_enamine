@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from cellpainting.bonus.moa_evidence import load_evidence_book
 from cellpainting.config import Config
 from cellpainting.data.synthetic_enamine import generate_enamine
 from cellpainting.workflows.runner import execute
@@ -189,8 +190,8 @@ def test_the_bonus_ranks_every_class_and_admits_what_is_missing(tmp_path):
     assert len(observations) == 3 * 7  # three doses by seven declared observations
     assert observations.features.ge(0).all()
     assert set(observations.state) <= {"up", "down", "unchanged", "unavailable"}
-    # the threshold of each observation is measured on the controls, not fixed
-    noise = pd.read_csv(run / "tables" / "moa-observation-noise.csv").set_index("observation")
-    measured = observations[observations.features.gt(0)]
-    assert (measured.threshold == noise.noise_threshold.loc[measured.observation].to_numpy()).all()
-    assert noise.noise_threshold.gt(0).all() and noise.noise_threshold.nunique() > 1
+    # every observation is held against its own threshold from the class file
+    book = load_evidence_book("configs/moa_classes.yaml")
+    declared = {item.id: item.threshold or book.threshold for item in book.observations}
+    assert (observations.threshold == observations.observation.map(declared)).all()
+    assert observations.threshold.nunique() > 1

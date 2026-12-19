@@ -11,10 +11,21 @@
 #   значення = медіана z-score по відфільтрованих ознаках.
 # classes[].expects: up / down / any, вага і джерело.
 
-# Запасний поріг |z| «без змін». Пайплайн ним не користується, поки контрольних
-# лунок досить, щоб виміряти шум: тоді поріг кожного спостереження рахується з
-# умов, складених лише з DMSO (moa-observation-noise.csv, analysis.alpha).
+# Поріг |z| «без змін» для спостереження, якому не задано власного (нижче).
 threshold: 1.0
+
+# Власні пороги спостережень (поле threshold) — не здогад, а зафіксований
+# результат розрахунку на контрольних лунках бонусного планшета:
+#   метод: три лунки DMSO (стільки ж, скільки реплікатів у дози) удають умову,
+#          решта вісім — їхній контроль; спостереження читається так само, як
+#          для справжньої умови; перебрано всі 165 таких наборів; поріг —
+#          95-й перцентиль модуля отриманих значень;
+#   звідки: runs/research/bonus-validation-noise.csv, колонка honest_threshold
+#          (research/bonus_validation.py), розрахунок 19.12.2026;
+#   звірка: те саме дослідження рахує пороги заново і попереджає, якщо значення
+#          тут розійшлися з даними — тоді їх треба оновити руками.
+# Лунки зі сполукою X у розрахунку не беруть участі. Пороги стосуються цього
+# планшета; для іншого набору даних їх треба перерахувати.
 
 observations:
   - id: nuclear_area
@@ -22,6 +33,7 @@ observations:
     object: Nuclei
     stain: DNA
     measurement: area
+    threshold: 1.91
   - id: nuclear_shape
     label: Форма ядра
     object: Nuclei
@@ -33,20 +45,25 @@ observations:
     object: Nuclei
     stain: DNA
     family: intensity
+    threshold: 1.14
   - id: cell_area
     label: Площа клітини
     object: Cells
     measurement: area
+    threshold: 1.92
   - id: rna_signal
     label: РНК-сигнал
     stain: RNA
     family: intensity
+    threshold: 2.13
   - id: agp_signal
     label: AGP (мембрана, Гольджі, актин)
     stain: AGP
+    threshold: 1.46
   - id: mito_signal
     label: Мітохондріальний сигнал
     stain: Mito
+    threshold: 1.03
 
 classes:
   - id: A

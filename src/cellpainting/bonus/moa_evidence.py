@@ -16,7 +16,6 @@ unavailable, and the ranking says so.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -45,6 +44,10 @@ class Observation:
         stain: required channel stain (``DNA``, ``Mito``, …), or ``None``.
         family: required measurement family, or ``None``.
         measurement: substring the measurement must contain, or ``None``.
+        threshold: absolute median z from which this observation counts as
+            changed, or ``None`` to use the book's common value. An
+            observation built from one feature is noisier than a median over
+            three, so the thresholds differ.
     """
 
     id: str
@@ -53,6 +56,11 @@ class Observation:
     stain: str | None = None
     family: str | None = None
     measurement: str | None = None
+    threshold: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.threshold is not None and self.threshold <= 0:
+            raise ConfigError(f"threshold of observation {self.id!r} must be positive")
 
     def matches(self, features: list[str]) -> list[str]:
         """The feature columns this observation is computed from."""
@@ -132,29 +140,24 @@ def _expectation(entry: dict[str, Any], known: set[str]) -> Expectation:
     return expectation
 
 
-def read_observations(
-    profile: pd.Series, book: EvidenceBook, thresholds: Mapping[str, float] | None = None
-) -> pd.DataFrame:
+def read_observations(profile: pd.Series, book: EvidenceBook) -> pd.DataFrame:
     """Score every declared observation against one condition profile.
 
     Args:
         profile: z-scores of one condition, indexed by feature name.
-        book: the declared observations and the fixed threshold.
-        thresholds: a threshold per observation id, measured on the controls;
-            an observation without one falls back to the book's fixed value.
+        book: the declared observations and their thresholds.
 
     Returns:
         One row per observation: how many features it covers, the median
         z-score, the threshold it was held against, and ``up`` / ``down`` /
         ``unchanged`` / ``unavailable``.
     """
-    limits = thresholds or {}
     records = []
     for observation in book.observations:
         features = observation.matches(list(profile.index))
         values = profile[features].dropna() if features else pd.Series(dtype=float)
         median = float(values.median()) if not values.empty else float("nan")
-        threshold = float(limits.get(observation.id, book.threshold))
+        threshold = book.threshold if observation.threshold is None else observation.threshold
         records.append(
             {
                 "observation": observation.id,

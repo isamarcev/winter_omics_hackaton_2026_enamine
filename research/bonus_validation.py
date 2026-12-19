@@ -46,6 +46,7 @@ OBJECTS = ("Nuclei", "Cells", "Organelles")
 FAKE_SIZE = 3  # wells per dose, so a fake condition is three control wells
 CONTROL_SUBSET = 8  # control wells left when three pose as a condition
 QUANTILE = 0.95
+CONFIG_TOLERANCE = 0.01  # the config keeps two decimals of the computed thresholds
 PIPELINE_RULE = "фіксований поріг 1,0 (до 19.12)"
 HONEST_RULE = "чесний поріг по кожному спостереженню"
 FIXED_RULES = (("поріг 2,0", 2.0), ("поріг 3,0", 3.0))
@@ -208,9 +209,27 @@ def noise_table(plate: Plate, fake: pd.DataFrame, real: pd.DataFrame) -> pd.Data
             "honest_threshold": fake[measured].abs().quantile(QUANTILE),
         }
     )
+    configured = {o.id: o.threshold for o in plate.book.observations}
+    noise["config_threshold"] = pd.Series(configured)[measured].astype(float)
     for name in DOSES:
         noise[name] = real.loc[name]
     return noise
+
+
+def check_config(noise: pd.DataFrame) -> None:
+    """Warn when a threshold written in the class config no longer matches the controls."""
+    gap = (noise.config_threshold - noise.honest_threshold).abs()
+    stale = noise[gap.isna() | (gap > CONFIG_TOLERANCE)]
+    for key, row in stale.iterrows():
+        logger.warning(
+            "%s: threshold %s in %s, computed %.2f; update the config",
+            key,
+            row.config_threshold,
+            EVIDENCE,
+            row.honest_threshold,
+        )
+    if stale.empty:
+        logger.info("the thresholds in %s match the controls", EVIDENCE)
 
 
 def ranking_table(plate: Plate, real: pd.DataFrame, honest: pd.Series) -> pd.DataFrame:
@@ -647,6 +666,7 @@ def compute(plate: Plate) -> dict[str, Any]:
     fake = fake_conditions(plate)
     noise = noise_table(plate, fake, real)
     noise.round(3).to_csv(OUT + "bonus-validation-noise.csv", index_label="observation")
+    check_config(noise)
     ranking = ranking_table(plate, real, noise.honest_threshold)
     ranking.to_csv(OUT + "bonus-validation-ranking.csv", index=False)
     stability = control_stability(plate, noise.honest_threshold)
