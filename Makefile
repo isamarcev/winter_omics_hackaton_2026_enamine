@@ -67,7 +67,7 @@ reproduce: lincs  ## organizers' data end to end: plate maps, warm-up, LINCS ref
 
 RESEARCH := build effect_measure_choice piperine_vs_cmpd1 common_response structures \
   mentor_dose_by_dose visualization_choice bonus_validation report_checks mentor_bonus_nucleus \
-  separability_checks
+  separability_checks bonus_single_dose
 
 research:  ## one-off studies behind the slides, into runs/research/ (after reproduce; ~6 min)
 	@mkdir -p runs/research

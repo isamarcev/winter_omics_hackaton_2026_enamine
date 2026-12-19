@@ -230,7 +230,13 @@ def draw_class(axis: Axes, part: pd.DataFrame, title: str) -> None:
     """One class as compounds by doses, each cell coloured by how much of the pattern it shows."""
     level = np.select([part.full, part.without_proxy], [FULL, PARTIAL], NO_MATCH)
     cells = part.assign(level=level).pivot(index="name", columns="micromolar", values="level")
-    axis.imshow(cells.to_numpy(float), cmap=ListedColormap(CELL_COLORS), vmin=0, vmax=2)
+    axis.imshow(
+        cells.to_numpy(float),
+        cmap=ListedColormap(CELL_COLORS),
+        vmin=NO_MATCH,
+        vmax=FULL,
+        aspect="auto",
+    )
     axis.set_xticks(range(cells.shape[1]), [micromolar(pd.Series([c])) for c in cells.columns])
     axis.set_yticks(range(cells.shape[0]), cells.index, fontsize=8)
     axis.set_xticks(np.arange(-0.5, cells.shape[1]), minor=True)
@@ -341,8 +347,8 @@ def note_values(study: dict[str, Any]) -> dict[str, Any]:
             for c, part in by_class.items()
         },
         "median_names": ", ".join(compounds.name[compounds.full_by_median]),
-        "p_full": study["p_full"],
-        "p_without_proxy": study["p_without_proxy"],
+        "p_full": number(study["p_full"], 2),
+        "p_without_proxy": number(study["p_without_proxy"], 3),
     }
 
 
