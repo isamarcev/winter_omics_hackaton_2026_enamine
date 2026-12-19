@@ -1,7 +1,7 @@
 # Single entry point for every routine operation. Use these targets, not raw tools.
 UV ?= uv
 
-.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference serve reload share checks comments tasks submission
+.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference lincs reproduce serve reload share checks comments tasks submission
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-20s %s\n", $$1, $$2}'
@@ -43,6 +43,26 @@ bonus: fixtures  ## bonus: rank the mechanisms of action of compound X
 
 reference:  ## bonus: direction of change per mechanism class, from LINCS
 	$(UV) run cellpainting run --config configs/lincs.yaml
+
+LINCS_REPO := broadinstitute/lincs-cell-painting/061870127481dcd73c29df85ebcfddeac2ed0828
+LINCS_DIR := data/external/lincs
+LINCS_PROFILES := 2016_04_01_a549_48hr_batch1_consensus_modz_dmso.csv.gz
+
+lincs:  ## download the public LINCS reference for the bonus (69 MB; skips files already there)
+	@mkdir -p $(LINCS_DIR)
+	@test -f $(LINCS_DIR)/$(LINCS_PROFILES) || curl -fL -o $(LINCS_DIR)/$(LINCS_PROFILES) \
+	  https://media.githubusercontent.com/media/$(LINCS_REPO)/consensus/2016_04_01_a549_48hr_batch1/$(LINCS_PROFILES)
+	@test -f $(LINCS_DIR)/repurposing_info_external_moa_map_resolved.tsv || curl -fL \
+	  -o $(LINCS_DIR)/repurposing_info_external_moa_map_resolved.tsv \
+	  https://raw.githubusercontent.com/$(LINCS_REPO)/metadata/moa/repurposing_info_external_moa_map_resolved.tsv
+
+reproduce:  ## organizers' data end to end: plate maps, warm-up, LINCS reference, main task, bonus
+	$(UV) run cellpainting platemap --config configs/enamine.yaml --plate main
+	$(UV) run cellpainting platemap --config configs/enamine_bonus.yaml --plate bonus
+	$(UV) run cellpainting run --config configs/enamine.yaml
+	$(UV) run cellpainting run --config configs/lincs.yaml
+	$(UV) run cellpainting run --config configs/enamine_compare.yaml
+	$(UV) run cellpainting run --config configs/enamine_bonus.yaml
 
 platemap:  ## write the 4T1 plate map to the path in schema.plate_map
 	$(UV) run cellpainting platemap --config configs/enamine.yaml --plate main

@@ -2,31 +2,126 @@
 
 Winter Omics Hackathon, Київ, 19–20 грудня 2026. Челендж Enamine: вплив чотирьох сполук на клітини 4T1 за даними Cell Painting, плюс бонус — механізм дії невідомої сполуки X на MDA-MB-231.
 
-Завдання відоме й записане в [docs/challenge.md](docs/challenge.md). Даних організаторів ще немає, тому все працює на фікстурі тієї самої форми: 52 лунки × 238 ознак з назвами IN Carta. У п'ятницю міняється один рядок — `input` у конфігу.
+Завдання записане в [docs/challenge.md](docs/challenge.md), методи й обмеження — в [docs/methods.md](docs/methods.md). Дані організаторів у репозиторій не входять (`data/`, `runs/` і `submission/` у `.gitignore`); нижче — як покласти їх на місце й отримати ті самі числа.
 
-## Швидкий старт
+## Відтворення результатів
+
+Чотири кроки: оточення → дані → запуск → звірка. Кожен запуск детермінований (`seed` у конфігу): повторний прогін на тих самих файлах дає ті самі `metrics.json`.
+
+### 1. Оточення
+
+Потрібні Python 3.12 і [uv](https://docs.astral.sh/uv/); версії всіх бібліотек зафіксовано в `uv.lock`. `make` зручний, але не обов'язковий: до кожної команди нижче є прямий відповідник.
 
 ```sh
-make setup       # uv sync — оточення і залежності
-make warmup      # офіційні 6 кроків → таблиця з 13 умов
-make compare     # основне завдання: 5 питань → 10 таблиць
-make bonus       # ранжування класів механізму дії сполуки X
-make test        # повний набір тестів
-make lint
+curl -LsSf https://astral.sh/uv/install.sh | sh   # якщо uv ще немає; Windows — див. сайт uv
+git clone <адреса репозиторію> && cd winter_omics_hackaton
+uv sync --locked                                  # те саме, що make setup
 ```
 
-Далі — `runs/index.html`: таблиця всіх запусків із посиланнями на звіти. Числа на фікстурі синтетичні: вони кажуть, що код працює, і нічого не кажуть про біологію.
+`uv sync` сам поставить Python 3.12, якщо його немає в системі. Перевірено на macOS (arm64) і Linux.
+
+### 2. Дані
+
+Файли організаторів покласти під такими іменами (шляхи записані в `configs/enamine*.yaml`; іншу назву можна передати через `--input`):
+
+| Файл | Куди | SHA-256 (початок) |
+|---|---|---|
+| основний набір, 4T1 | `data/main-task/CP_4T1summary_by_well_raw_data_main_task.csv` | `9d05872df2ca` |
+| бонус, MDA-MB-231 | `data/bonus-task/CP_MDA_MB_231_summary_by_well_bonus_task.csv` | `4642520fe5a4` |
+
+Карти планшетів організаторів (`.xlsx`) не потрібні: розкладка закодована в `src/cellpainting/data/enamine.py` за таблицею завдання, і крок 3 сам записує її в `data/raw/plate_map_*.csv`.
+
+Для бонусу ще потрібен публічний референс LINCS Cell Painting (69 МБ, [broadinstitute/lincs-cell-painting](https://github.com/broadinstitute/lincs-cell-painting), ревізія `0618701`):
+
+```sh
+make lincs
+```
+
+або те саме без `make`:
+
+```sh
+mkdir -p data/external/lincs && cd data/external/lincs
+REPO=broadinstitute/lincs-cell-painting/061870127481dcd73c29df85ebcfddeac2ed0828
+curl -fLO https://media.githubusercontent.com/media/$REPO/consensus/2016_04_01_a549_48hr_batch1/2016_04_01_a549_48hr_batch1_consensus_modz_dmso.csv.gz
+curl -fLO https://raw.githubusercontent.com/$REPO/metadata/moa/repurposing_info_external_moa_map_resolved.tsv
+cd ../../..
+```
+
+Контрольні суми: `23037a531067…` (профілі) і `fa06cb8310a5…` (назви сполук). Перевірити всі файли разом: `shasum -a 256 data/main-task/*.csv data/bonus-task/*.csv data/external/lincs/*`.
+
+### 3. Запуск
+
+```sh
+make reproduce
+```
+
+або те саме прямими командами, у цьому порядку (бонус читає таблицю напрямків, яку лишає референс, тому референс іде перед ним):
+
+```sh
+uv run cellpainting platemap --config configs/enamine.yaml       --plate main    # розкладка 4T1
+uv run cellpainting platemap --config configs/enamine_bonus.yaml --plate bonus   # розкладка MDA-MB-231
+uv run cellpainting run --config configs/enamine.yaml            # warm-up: 6 кроків, 13 умов
+uv run cellpainting run --config configs/lincs.yaml              # референс LINCS для бонусу
+uv run cellpainting run --config configs/enamine_compare.yaml    # основне завдання
+uv run cellpainting run --config configs/enamine_bonus.yaml      # бонус: сполука X
+```
+
+Разом близько хвилини. Кожна команда друкує теку свого запуску.
+
+### 4. Що має вийти
+
+Результати лежать у `runs/<дані>/<задача>/latest/`: `report.html` (одна сторінка з рисунками), `tables/` (CSV), `figures/` (PNG), `meta/metrics.json` (числа нижче), `meta/config.json` і `meta/provenance.json` (з якими параметрами, на яких файлах і з якими версіями пакетів).
+
+Самі числа тут не наводяться: результати отримано на даних організаторів, а репозиторій публічний. Звіряти з README затвердженого знімка подачі (`submission/README.md`, збирається кроком 5 і передається разом із подачею): там головні показники кожного запуску з ключами в `meta/metrics.json`. Збіг `meta/metrics.json` зі знімком і є ознакою, що результат відтворено.
+
+Таблиці й числа відтворюються точно. Координати t-SNE й UMAP залежать від платформи і версій бібліотек, тому ці два рисунки на іншій машині можуть виглядати інакше; у висновках вони не використовуються.
+
+Таблиця warm-up, яку просять організатори (13 умов): `runs/enamine-4t1/warmup/latest/tables/warmup_metrics.csv`. Профілі умов: `condition_profiles.csv` там само і `profiles-pooled.csv` в основному завданні.
+
+### 5. Знімок для подачі
+
+```sh
+make submission BY="ім'я"
+# або: uv run cellpainting submission --by "ім'я"
+```
+
+Збирає теку `submission/` — копію таблиць, рисунків і метаданих чотирьох запусків із `MANIFEST.json` (sha256 кожного файлу) і власним README. Докладніше — нижче, у розділі «Подача».
+
+### Перевірка коду
+
+```sh
+make lint && make test
+# або: uv run ruff check . && uv run pytest -q
+```
+
+Тести не потребують даних організаторів: вони працюють на фікстурі тієї самої форми.
+
+## Без даних організаторів: фікстура
+
+Синтетичний набір тієї самої форми (52 лунки × 238 ознак з назвами IN Carta) генерується сам; числа на ньому кажуть лише, що код працює.
+
+| make | пряма команда | що робить |
+|---|---|---|
+| `make setup` | `uv sync --locked` | оточення і залежності |
+| `make fixtures` | `uv run cellpainting generate --config configs/warmup.yaml` і те саме з `configs/bonus.yaml` | згенерувати фікстури |
+| `make warmup` | `uv run cellpainting run --config configs/warmup.yaml` | warm-up |
+| `make compare` | `uv run cellpainting run --config configs/compare.yaml` | основне завдання |
+| `make bonus` | `uv run cellpainting run --config configs/bonus.yaml` | бонус |
+| `make reference` | `uv run cellpainting run --config configs/lincs.yaml` | референс LINCS |
+| `make test`, `make lint` | `uv run pytest -q`, `uv run ruff check .` | тести і стиль |
+
+Перелік усіх цілей: `make help`.
 
 ## Три завдання — три воркфлоу
 
-| Завдання | Команда | Що лишає по собі |
+| Завдання | Конфіг на справжніх даних | Що лишає по собі |
 |---|---|---|
-| **Warm-up** (залік/незалік) | `make warmup` | `warmup_metrics.csv`, `condition_profiles.csv`, `normalized_wells.csv`, `feature_selection.csv` |
-| **Основне** (порівняння 4 сполук) | `make compare` | сила ефекту проти контрольного нуля, доза-відповідь, подібність із кластеризацією, розрізнення сполук на рівні лунок, що змінюється, чутливість до щільності, ефект колонки планшета, карти лунок PCA / t-SNE / UMAP |
-| **Бонус** (механізм дії X) | `make bonus` | матриця доказів і ранжування п'яти класів |
-| Референс для бонусу | `make reference` | напрямки змін по класах A–E з LINCS і звірка з `configs/moa_classes.yaml` (потрібні файли з [docs/resources.md](docs/resources.md)) |
+| **Warm-up** (залік/незалік) | `configs/enamine.yaml` | `warmup_metrics.csv`, `condition_profiles.csv`, `normalized_wells.csv`, `feature_selection.csv` |
+| **Основне** (порівняння 4 сполук) | `configs/enamine_compare.yaml` | сила ефекту на двох шкалах із порогом шуму, доза-відповідь, подібність із кластеризацією, розрізнення сполук на рівні лунок, що змінюється, спільна вісь і власний залишок сполук, чутливість до щільності, ефект колонки планшета, карти лунок PCA / t-SNE / UMAP |
+| **Бонус** (механізм дії X) | `configs/enamine_bonus.yaml` | матриця доказів і ранжування п'яти класів, похідні величини (сумарна ДНК тощо), звірка напрямків із LINCS |
+| Референс для бонусу | `configs/lincs.yaml` | напрямки змін по класах A–E з LINCS і звірка з `configs/moa_classes.yaml` ([docs/resources.md](docs/resources.md)) |
 
-Warm-up реалізований **суворо за інструкцією організаторів** і не змінюється: це умова допуску. Усе, що ми вважаємо кращим — збалансована по каналах сила ефекту, стійка медіана |z|, аналіз без залежних від щільності ознак — живе в `compare` і підписане як відхилення з обґрунтуванням.
+Warm-up реалізований **суворо за інструкцією організаторів** і не змінюється: це умова допуску. Усе, що ми вважаємо кращим — сила ефекту на розкиді, об'єднаному по реплікатах, зі своїм порогом шуму, збалансована по каналах сила ефекту, стійка медіана |z|, аналіз без залежних від щільності ознак — живе в основному завданні, пишеться в окремі колонки й файли поруч з офіційними числами і обґрунтоване в [docs/methods.md](docs/methods.md).
 
 ## Що закодовано один раз і більше ніде
 
@@ -34,12 +129,12 @@ Warm-up реалізований **суворо за інструкцією ор
 - **Назва ознаки** — `src/cellpainting/features.py`: `Nuclei Count wv1` → об'єкт `Nuclei`, вимірювання `count`, канал `wv1`, структура `DNA`. Звідси групування по каналах і типах вимірювання.
 - **Відкриті питання до організаторів** (ddof, область кореляції, яку ознаку з пари лишати) — поля конфіга, а не константи в коді. Відповідь = один рядок YAML.
 
-## Коли приїдуть справжні дані
+## Інший файл тієї самої форми
+
+Якщо файл організаторів має іншу назву або формат, спершу подивитися, як він читається:
 
 ```sh
-cp configs/enamine.example.yaml configs/enamine.yaml   # вписати шлях до файлу
-uv run cellpainting inspect --config configs/enamine.yaml
-uv run cellpainting run     --config configs/enamine.yaml
+uv run cellpainting inspect --config configs/enamine.yaml --input <шлях до файлу>
 ```
 
 Читаються CSV / TSV / TXT (роздільник `,`, `;` чи таб і десяткова кома визначаються самі), `.xlsx` (перший аркуш) і Parquet. Лунка приводиться до `C02` з будь-якого запису — `C2`, `C02`, `C - 2`, або з окремих колонок рядка й стовпця.
