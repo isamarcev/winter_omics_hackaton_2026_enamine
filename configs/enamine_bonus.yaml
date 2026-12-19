@@ -1,0 +1,45 @@
+# Бонус на справжньому планшеті MDA-MB-231. У файлі 85 лунок (H–L × 2–18),
+# до набору належать лише H14–L17; решту відкидає розкладка.
+#
+#   uv run cellpainting platemap --plate bonus --config configs/enamine_bonus.yaml
+#   uv run cellpainting run      --config configs/enamine_bonus.yaml
+task: moa
+source: enamine-mdamb231
+input: data/bonus-task/CP_MDA_MB_231_summary_by_well_bonus_task.csv
+output: runs
+seed: 43
+
+generator:
+  kind: enamine
+  plate: bonus
+
+schema:
+  level: well
+  prefixes: ["Nuclei ", "Cells ", "Organelles "]
+  mapping: {Row: row, Column: column, "WELL LABEL": well_id}
+  sample_id_from: [well_id]
+  metadata: [row, column, Z, T, "Plate ID"]
+  plate_map: data/raw/plate_map_bonus.csv
+  join_keys: [well_id]
+  drop_unmapped: true            # 65 лунок поза H14–L17 не належать набору
+  targets: []
+
+preprocessing:
+  normalization:
+    negative_control: negative
+    treatment_label: treatment
+
+warmup:
+  condition: condition_id
+  control_condition: DMSO
+  count_feature: "Nuclei Nuclei Count wv1"
+  cv_threshold: 0.001
+  correlation: 0.95
+  correlation_scope: all
+  ddof: 0
+  reproducibility_threshold: 0.8
+  group_by: stain
+
+bonus:
+  classes: configs/moa_classes.yaml
+  compound: Cmpd X

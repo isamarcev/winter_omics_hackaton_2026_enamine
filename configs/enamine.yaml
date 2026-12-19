@@ -1,0 +1,41 @@
+# Warm-up на справжньому планшеті 4T1 (52 лунки × 238 ознак, IN Carta 17.01).
+#
+#   uv run cellpainting platemap --config configs/enamine.yaml   # розкладка з таблиці завдання
+#   uv run cellpainting run      --config configs/enamine.yaml
+task: warmup
+source: enamine-4t1
+input: data/data_from_enamin/CP_4T1summary_by_well_raw_data_main_task.csv
+output: runs
+seed: 42
+
+generator:
+  kind: enamine
+  plate: main
+
+schema:
+  level: well
+  prefixes: ["Nuclei ", "Cells ", "Organelles "]
+  mapping: {Row: row, Column: column, "WELL LABEL": well_id}
+  sample_id_from: [well_id]
+  metadata: [row, column, Z, T, "Plate ID"]
+  targets: []
+  # Карта організаторів (.xlsx) кодує умови кольором клітинок, тому розкладка
+  # береться з таблиці завдання; з кольорами карти звірено, збігається.
+  plate_map: data/raw/plate_map_main.csv
+  join_keys: [well_id]
+
+preprocessing:
+  normalization:
+    negative_control: negative
+    treatment_label: treatment
+
+warmup:
+  condition: condition_id
+  control_condition: DMSO
+  count_feature: "Nuclei Nuclei Count wv1"
+  cv_threshold: 0.001
+  correlation: 0.95
+  correlation_scope: all
+  ddof: 0
+  reproducibility_threshold: 0.8
+  group_by: stain
