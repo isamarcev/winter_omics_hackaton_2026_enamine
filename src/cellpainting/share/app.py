@@ -17,6 +17,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from cellpainting.share.approved import (
+    APPROVED_PATH,
+    SUBMISSION_PREFIX,
+    Approved,
+    read_approved,
+)
 from cellpainting.share.auth import (
     COOKIE_MAX_AGE_SECONDS,
     COOKIE_NAME,
@@ -27,7 +33,12 @@ from cellpainting.share.auth import (
     token_is_valid,
 )
 from cellpainting.share.checks import read_checks
-from cellpainting.share.comments import STATUS_EVENTS, CommentError, CommentStore
+from cellpainting.share.comments import (
+    STATUS_EVENTS,
+    CommentError,
+    CommentNotFoundError,
+    CommentStore,
+)
 from cellpainting.share.discovery import (
     BIOLOGISTS_REPORT,
     FILES_PREFIX,
@@ -37,11 +48,18 @@ from cellpainting.share.discovery import (
     page_key,
 )
 from cellpainting.share.files import BINARY_TYPE, content_type, read_csv_preview, resolve_path
-from cellpainting.share.listing import comments_page, csv_page, directory_page
+from cellpainting.share.listing import (
+    approved_page,
+    comments_page,
+    csv_page,
+    directory_page,
+    markdown_page,
+)
 from cellpainting.share.pages import count_open, direction_page, home_page, login_page, message_page
 from cellpainting.share.task_page import TASKS_PATH, tasks_page
 from cellpainting.share.tasks import TaskError, TaskStore, read_tasks
 from cellpainting.share.widget import inject_widget
+from cellpainting.submission.snapshot import DEFAULT_DESTINATION
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +164,7 @@ class ShareApp:
         secret: password and cookie signing key.
         store: where comments are appended.
         tasks: where task progress is appended.
+        submission_root: the approved snapshot; next to the runs directory by default.
         throttle: counter of failed logins.
     """
 
@@ -154,9 +173,13 @@ class ShareApp:
     store: CommentStore = field(init=False)
     tasks: TaskStore = field(init=False)
     throttle: LoginThrottle = field(default_factory=LoginThrottle)
+    submission_root: Path | None = None
 
     def __post_init__(self) -> None:
         self.runs_root = Path(self.runs_root)
+        if self.submission_root is None:
+            self.submission_root = self.runs_root.resolve().parent / DEFAULT_DESTINATION
+        self.submission_root = Path(self.submission_root)
         self.store = CommentStore(self.runs_root)
         self.tasks = TaskStore(self.runs_root)
 
@@ -205,7 +228,11 @@ class ShareApp:
         if path.startswith(DIRECTION_PREFIX):
             return self._direction(path)
         if path.startswith(FILES_PREFIX):
-            return self._file(request)
+            return self._file(request, self.runs_root, FILES_PREFIX)
+        if path == APPROVED_PATH:
+            return _html(inject_widget(approved_page(self._approved(), self._open_count()), path))
+        if path.startswith(SUBMISSION_PREFIX) and self.submission_root.is_dir():
+            return self._file(request, self.submission_root, SUBMISSION_PREFIX)
         return self._not_found()
 
     def _not_found(self) -> Response:
@@ -223,6 +250,7 @@ class ShareApp:
             read_checks(self.runs_root),
             (self.runs_root / BIOLOGISTS_REPORT).is_file(),
             tasks=read_tasks(self.runs_root)[0],
+            approved=self._approved(),
         )
         return _html(inject_widget(document, "/"))
 
@@ -231,7 +259,9 @@ class ShareApp:
         direction = find_direction(path[len(DIRECTION_PREFIX) :].strip("/"))
         if direction is None:
             return self._not_found()
-        document = direction_page(direction, discover_runs(self.runs_root), self.store.threads())
+        document = direction_page(
+            direction, discover_runs(self.runs_root), self.store.threads(), self._approved()
+        )
         return _html(inject_widget(document, f"{DIRECTION_PREFIX}{direction.slug}"))
 
     def _comments_page(self, request: Request) -> Response:
@@ -245,10 +275,14 @@ class ShareApp:
         )
         return _html(inject_widget(document, "/comments", anchors=False))
 
-    def _file(self, request: Request) -> Response:
-        """A file or directory under the runs root, shown the way a browser reads it best."""
+    def _approved(self) -> Approved | None:
+        """The approved snapshot compared with the current runs; None when there is none."""
+        return read_approved(self.submission_root, self.runs_root)
+
+    def _file(self, request: Request, root: Path, prefix: str) -> Response:
+        """A file or directory of a served tree, shown the way a browser reads it best."""
         raw_path = urlsplit(request.target).path
-        resolved = resolve_path(self.runs_root, raw_path[len(FILES_PREFIX) :])
+        resolved = resolve_path(root, raw_path[len(prefix) :])
         if resolved is None:
             return self._not_found()
         path = request.path
@@ -263,6 +297,10 @@ class ShareApp:
             return _html(inject_widget(document, key, run))
         if resolved.suffix.lower() == ".csv" and "raw" not in request.query:
             document = csv_page(read_csv_preview(resolved), path, self._open_count())
+            return _html(inject_widget(document, key, run))
+        if resolved.suffix.lower() == ".md" and "raw" not in request.query:
+            text = resolved.read_text(encoding="utf-8", errors="replace")
+            document = markdown_page(text, path, self._open_count())
             return _html(inject_widget(document, key, run))
         kind = content_type(resolved)
         headers = {"Content-Disposition": "attachment"} if kind == BINARY_TYPE else {}
@@ -287,6 +325,8 @@ class ShareApp:
             return self._refuse(request)
         try:
             return self._write(request, payload)
+        except CommentNotFoundError as error:
+            return _error(str(error), HTTPStatus.NOT_FOUND)
         except (CommentError, TaskError) as error:
             return _error(str(error), HTTPStatus.BAD_REQUEST)
 
@@ -323,6 +363,8 @@ class ShareApp:
             comment = self.store.create(payload, run)
             return _json({"comment": comment.to_dict()}, HTTPStatus.CREATED)
         parts = path[len(COMMENTS_API) :].strip("/").split("/")
+        if path.startswith(COMMENTS_API + "/") and len(parts) == 2 and parts[1] == "edit":
+            return _json({"comment": self.store.edit(parts[0], payload).to_dict()})
         if path.startswith(COMMENTS_API + "/") and len(parts) == 2 and parts[1] == "status":
             action = payload.get("action")
             if action not in STATUS_EVENTS:

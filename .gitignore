@@ -10,6 +10,8 @@ __pycache__/
 # Local data and results: anchored to the project root, so src/cellpainting/data stays tracked
 /data/
 /runs/
+# Approved snapshot of results on the organizers' data: built by `make submission`
+/submission/
 *.joblib
 
 # Secrets and editor state

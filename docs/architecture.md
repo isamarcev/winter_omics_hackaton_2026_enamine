@@ -57,6 +57,8 @@ YAML -> Config -> load_profiles -> aggregate_to_wells -> QC -> workflow -> RunDi
 | `share/files.py` | єдине місце, де шлях із URL перетворюється на файл під `runs/` | читання поза `runs/`, `_archive`, `_share`, dot-файлів |
 | `share/comments.py`, `share/tasks.py` | журнали подій (`runs/_share/*.jsonl`) і їх згортка в поточний стан | переписування вже записаного |
 | `share/pages.py`, `share/listing.py`, `share/task_page.py`, `share/widget.py` | сторінки дашборда і віджет коментарів, який додається у звіти під час віддачі | змін у файлах звітів на диску |
+| `share/approved.py`, `share/markdown.py` | розділ «Затверджений варіант»: стан знімка проти поточних `latest`, безпечний показ README | затвердження з браузера |
+| `submission/snapshot.py`, `submission/readme.py` | збирання `submission/` копіюванням, маніфест із sha256, README з чисел знімка | інтерпретації результатів |
 | `share/checks.py` | `make checks`: один прогін lint і тестів → `runs/_share/checks.json` | запуску за запитом із браузера |
 
 ## Чому відбір ознак і нормалізація розділені

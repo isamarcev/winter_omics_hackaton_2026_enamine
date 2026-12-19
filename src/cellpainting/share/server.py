@@ -93,12 +93,15 @@ def make_handler(app: ShareApp) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(runs_root: str | Path, port: int | None = None) -> None:
+def serve(
+    runs_root: str | Path, port: int | None = None, submission_root: str | Path | None = None
+) -> None:
     """Serve the dashboard on localhost until interrupted.
 
     Args:
         runs_root: the runs directory to show.
         port: TCP port; ``SHARE_PORT`` or the default when None.
+        submission_root: the approved snapshot to show; next to the runs directory by default.
 
     Raises:
         CellPaintingError: the runs directory is missing or the port is taken.
@@ -108,8 +111,9 @@ def serve(runs_root: str | Path, port: int | None = None) -> None:
         raise CellPaintingError(f"No runs directory at {root}; run a workflow first")
     port = default_port() if port is None else port
     secret = load_secret(root)
+    app = ShareApp(root, secret, submission_root=Path(submission_root) if submission_root else None)
     try:
-        server = ThreadingHTTPServer((HOST, port), make_handler(ShareApp(root, secret)))
+        server = ThreadingHTTPServer((HOST, port), make_handler(app))
     except OSError as error:
         raise CellPaintingError(f"Cannot listen on {HOST}:{port}: {error}") from error
     origin = f"${PASSWORD_ENV}" if not secret.generated else str(root / SHARE_DIR / SECRET_FILE)

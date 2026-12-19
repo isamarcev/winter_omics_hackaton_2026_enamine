@@ -36,6 +36,7 @@ STATUS_RESOLVED = "resolved"
 #: Event name and the status it leaves the thread in.
 STATUS_EVENTS = {"resolve": STATUS_RESOLVED, "reopen": STATUS_OPEN}
 EVENT_CREATE = "create"
+EVENT_EDIT = "edit"
 
 MAX_AUTHOR_LENGTH = 60
 MAX_TEXT_LENGTH = 4000
@@ -52,6 +53,10 @@ DEFAULT_AUTHOR = "Анонім"
 
 class CommentError(ValueError):
     """A comment request that cannot be stored; the message is safe to show."""
+
+
+class CommentNotFoundError(CommentError):
+    """A request about a comment that is not in the log."""
 
 
 @dataclass
@@ -71,6 +76,10 @@ class Comment:
         pin: where on the element the comment points, for comments dropped as a
             pin; see :func:`clean_pin` for its fields.
         status: ``open`` or ``resolved``; meaningful on a thread's first comment.
+        edited_at: when the text or kind was last changed; empty if never.
+        edited_by: display name of whoever made that change.
+        history: earlier versions, oldest first: ``text``, ``kind``, and the
+            ``at`` and ``by`` of whoever wrote that version.
         replies: comments answering this one, oldest first.
     """
 
@@ -85,6 +94,9 @@ class Comment:
     run: str | None = None
     pin: dict[str, Any] | None = None
     status: str = STATUS_OPEN
+    edited_at: str = ""
+    edited_by: str = ""
+    history: list[dict[str, str]] = field(default_factory=list)
     replies: list[Comment] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -116,6 +128,8 @@ def fold_events(events: list[dict[str, Any]]) -> list[Comment]:
                 by_id[comment.id] = comment
         elif name in STATUS_EVENTS and event.get("id") in by_id:
             by_id[event["id"]].status = STATUS_EVENTS[name]
+        elif name == EVENT_EDIT and event.get("id") in by_id:
+            _apply_edit(by_id[event["id"]], event)
     threads: list[Comment] = []
     for comment in by_id.values():
         root = by_id.get(comment.parent) if comment.parent else None
@@ -124,6 +138,24 @@ def fold_events(events: list[dict[str, Any]]) -> list[Comment]:
         else:
             root.replies.append(comment)
     return threads
+
+
+def _apply_edit(comment: Comment, event: dict[str, Any]) -> None:
+    """Replace a comment's text and kind, keeping the version it had in its history."""
+    text, kind = event.get("text"), event.get("kind")
+    if not isinstance(text, str) or not text or kind not in KINDS:
+        logger.warning("ignoring a malformed edit of comment %s", comment.id)
+        return
+    comment.history.append(
+        {
+            "text": comment.text,
+            "kind": comment.kind,
+            "at": comment.edited_at or comment.at,
+            "by": comment.edited_by or comment.author,
+        }
+    )
+    comment.text, comment.kind = text, kind
+    comment.edited_at, comment.edited_by = str(event.get("at", "")), str(event.get("author", ""))
 
 
 def _comment_from_event(event: dict[str, Any]) -> Comment | None:
@@ -202,7 +234,21 @@ def format_threads(threads: list[Comment]) -> str:
                 label = KINDS.get(comment.kind, comment.kind)
                 lines.append(f"{indent}{comment.at[:16]} {comment.author} ({label}): ")
                 lines += [f"{indent}  {row}" for row in comment.text.splitlines()]
+                lines += _history_lines(comment, indent)
     return "\n".join(lines) + "\n"
+
+
+def _history_lines(comment: Comment, indent: str) -> list[str]:
+    """Who changed a comment and what it said before, so an edit never hides a question."""
+    if not comment.edited_at:
+        return []
+    lines = [f"{indent}  (змінено {comment.edited_at[:16]}, {comment.edited_by})"]
+    for version in comment.history:
+        label = KINDS.get(version["kind"], version["kind"])
+        first, *rest = version["text"].splitlines() or [""]
+        lines.append(f"{indent}  було ({version['at'][:16]}, {version['by']}, {label}): {first}")
+        lines += [f"{indent}    {row}" for row in rest]
+    return lines
 
 
 def clean_text(value: Any, limit: int, name: str, required: bool = True) -> str:
@@ -363,6 +409,45 @@ class CommentStore:
         thread = threads[comment_id]
         thread.status = STATUS_EVENTS[event_name]
         return thread
+
+    def edit(self, comment_id: str, payload: dict[str, Any]) -> Comment:
+        """Change the text and kind of a comment or reply; the old version stays in the log.
+
+        Args:
+            comment_id: id of the comment to change.
+            payload: untrusted fields from the request: ``text``, ``kind`` and
+                ``author`` (who is editing, recorded with the change).
+
+        Returns:
+            The comment in its new state, with its history.
+
+        Raises:
+            CommentNotFoundError: no comment has this id.
+            CommentError: the kind is unknown or the text is empty or too long.
+        """
+        kind = payload.get("kind")
+        if kind not in KINDS:
+            raise CommentError("kind: невідомий тип коментаря")
+        text = clean_text(payload.get("text"), MAX_TEXT_LENGTH, "text")
+        editor = clean_text(payload.get("author", ""), MAX_AUTHOR_LENGTH, "author", False)
+        event = {
+            "event": EVENT_EDIT,
+            "id": comment_id,
+            "at": now_stamp(),
+            "author": editor or DEFAULT_AUTHOR,
+            "kind": kind,
+            "text": text,
+        }
+        with self._lock:
+            events = read_events(self.path)
+            if not any(
+                e.get("event") == EVENT_CREATE and e.get("id") == comment_id for e in events
+            ):
+                raise CommentNotFoundError("Такого коментаря немає")
+            self._append(event)
+            threads = fold_events([*events, event])
+        everyone = [comment for thread in threads for comment in (thread, *thread.replies)]
+        return next(comment for comment in everyone if comment.id == comment_id)
 
     def _append(self, event: dict[str, Any]) -> None:
         """Write one event as one line; the caller holds the lock."""

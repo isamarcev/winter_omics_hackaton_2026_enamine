@@ -90,6 +90,22 @@ WIDGET_STYLE = """
 .shc-pin.shc-pin-stale { border: 2px dashed #1c1917; filter: grayscale(.55); }
 .shc-pin.shc-pin-draft { background: #2563eb; color: #fff; }
 .shc-pin.shc-pin-flash { outline: 4px solid #f59e0b; outline-offset: 3px; }
+.shc-edit { font: inherit; font-size: 11px; cursor: pointer; border: 0; background: none;
+  color: inherit; opacity: .45; padding: 0 4px; margin-left: 4px; text-decoration: underline; }
+.shc-edit.shc-own { opacity: .85; }
+.shc-edit:hover, .shc-edit:focus-visible { opacity: 1; }
+.shc-editing > .shc-text, .shc-editing > .text { display: none; }
+.shc-editor { margin: 4px 0 8px; }
+.shc-editor select, .shc-editor textarea { font: inherit; width: 100%; margin: 0 0 6px;
+  padding: 6px 8px; border-radius: 6px; background: Canvas; color: CanvasText;
+  box-sizing: border-box; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); }
+.shc-editor textarea { min-height: 6em; resize: vertical; }
+.shc-editor button { font: inherit; font-size: 12px; cursor: pointer; border-radius: 6px;
+  padding: 4px 10px; margin-right: 6px; background: none; color: inherit;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); }
+.shc-editor .shc-save { background: CanvasText; color: Canvas; }
+.shc-history { font-size: 12px; opacity: .8; margin: 2px 0 6px; }
+.shc-history summary { cursor: pointer; }
 @media print { .shc-btn, .shc-panel, .shc-row, .shc-pin-layer { display: none !important; } }
 """
 
@@ -225,14 +241,105 @@ WIDGET_SCRIPT = r"""
     return name;
   }
 
+  // ---- editing: a new "edit" event; the earlier text stays in the comment's history
+  function storedName() {
+    if (form) return (form.elements.author.value || '').trim();
+    try { return localStorage.getItem(NAME_KEY) || ''; } catch (error) { return ''; }
+  }
+  function kindSelect(current) {
+    var select = make('select');
+    Object.keys(cfg.kinds || {}).forEach(function (value) {
+      var option = make('option', '', cfg.kinds[value]);
+      option.value = value;
+      select.appendChild(option);
+    });
+    select.value = current;
+    return select;
+  }
+  function openEditor(comment, host, done) {
+    if (host.querySelector('.shc-editor')) return;
+    var box = make('div', 'shc-editor');
+    var kind = kindSelect(comment.kind);
+    var text = make('textarea');
+    text.value = comment.text;
+    if (cfg.maxText) text.maxLength = cfg.maxText;
+    var save = make('button', 'shc-save', 'Зберегти');
+    var cancel = make('button', '', 'Скасувати');
+    var problem = make('div', 'shc-error');
+    save.type = cancel.type = 'button';
+    function close() { box.remove(); host.classList.remove('shc-editing'); }
+    function send() {
+      var body = { text: text.value, kind: kind.value, author: storedName() };
+      api('POST', '/api/comments/' + encodeURIComponent(comment.id) + '/edit', body)
+        .then(function () { close(); done(); }, function (error) {
+          problem.textContent = error.message || String(error);
+        });
+    }
+    save.addEventListener('click', send);
+    cancel.addEventListener('click', close);
+    box.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { event.stopPropagation(); close(); }
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        send();
+      }
+    });
+    [kind, text, save, cancel, problem].forEach(function (n) { box.appendChild(n); });
+    host.classList.add('shc-editing');
+    host.appendChild(box);
+    text.focus();
+  }
+  function editControl(comment, host, done) {
+    // no accounts here: a name match only decides how prominent the action is, not who may edit
+    var own = !!storedName() && storedName() === comment.author;
+    var button = make('button', 'shc-edit' + (own ? ' shc-own' : ''), own ? 'редагувати' : '⋯');
+    button.type = 'button';
+    button.title = own ? 'Редагувати свій коментар' : 'Редагувати коментар іншого автора';
+    button.addEventListener('click', function () {
+      var ask = 'Автор цього коментаря — ' + comment.author + '. Редагувати його? ' +
+        'Зміну буде підписано вашим ім’ям, а попередній текст лишиться в історії.';
+      if (!own && !window.confirm(ask)) return;
+      openEditor(comment, host, done);
+    });
+    return button;
+  }
+  function editedNote(comment) {
+    if (!comment.edited_at) return '';
+    var by = comment.edited_by !== comment.author ? ' (' + comment.edited_by + ')' : '';
+    return ' · змінено ' + comment.edited_at.slice(0, 16).replace('T', ' ') + by;
+  }
+  function historyNode(comment) {
+    var box = make('details', 'shc-history');
+    box.appendChild(make('summary', '', 'історія змін'));
+    comment.history.forEach(function (version) {
+      var label = (cfg.kinds || {})[version.kind] || version.kind;
+      var when = (version.at || '').slice(0, 16).replace('T', ' ');
+      box.appendChild(make('div', 'shc-meta', when + ' · ' + version.by + ' · ' + label));
+      box.appendChild(make('div', 'shc-text', version.text));
+    });
+    return box;
+  }
+  function wireEditButtons() {
+    document.querySelectorAll('[data-comment-id]').forEach(function (host) {
+      var slot = host.querySelector('[data-edit-slot]') || host;
+      slot.appendChild(editControl({
+        id: host.dataset.commentId,
+        kind: host.dataset.commentKind,
+        author: host.dataset.commentAuthor,
+        text: host.querySelector('.text').textContent
+      }, host, function () { location.reload(); }));
+    });
+  }
   function commentNode(comment, isReply) {
     var box = make('div', 'shc-comment' + (isReply ? ' shc-reply' : ''));
     var meta = make('div', 'shc-meta');
     meta.appendChild(make('span', 'shc-kind', (cfg.kinds || {})[comment.kind] || comment.kind));
     var when = (comment.at || '').slice(0, 16).replace('T', ' ');
-    meta.appendChild(make('span', '', comment.author + ' · ' + when));
+    meta.appendChild(make('span', '', comment.author + ' · ' + when + editedNote(comment)));
+    meta.appendChild(editControl(comment, box, reload));
     box.appendChild(meta);
     box.appendChild(make('div', 'shc-text', comment.text));
+    if (comment.history && comment.history.length) box.appendChild(historyNode(comment));
     return box;
   }
   function threadNode(thread) {
@@ -682,6 +789,7 @@ WIDGET_SCRIPT = r"""
   function start() {
     linkMasthead();
     wireStatusButtons();
+    wireEditButtons();
     wireTasks();
     if (!cfg.page || cfg.anchors === false) return;
     addAnchors();

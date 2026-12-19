@@ -6,6 +6,7 @@ import html
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+from cellpainting.share.approved import APPROVED_PATH, APPROVED_TITLE, Approved, approved_block
 from cellpainting.share.comments import (
     KINDS,
     STATUS_OPEN,
@@ -22,6 +23,7 @@ from cellpainting.share.discovery import (
     page_href,
 )
 from cellpainting.share.files import CsvPreview, list_directory
+from cellpainting.share.markdown import render_markdown
 from cellpainting.share.pages import count_open, shell
 
 STATUS_LABELS = {STATUS_OPEN: "відкриті", STATUS_RESOLVED: "вирішені"}
@@ -53,11 +55,41 @@ def _comment_block(comment: Comment, is_reply: bool) -> str:
     """One comment, escaped."""
     kind = html.escape(KINDS.get(comment.kind, comment.kind))
     when = html.escape(comment.at[:16].replace("T", " "))
-    return (
-        f"<div class='{'reply' if is_reply else 'first'}'><span class='badge'>{kind}</span> "
-        f"<span class='muted'>{html.escape(comment.author)} · {when}</span>"
-        f"<div class='text'>{html.escape(comment.text)}</div></div>"
+    # why: the widget builds the inline editor from these attributes and the text element
+    attributes = (
+        f"data-comment-id='{html.escape(comment.id)}' "
+        f"data-comment-kind='{html.escape(comment.kind)}' "
+        f"data-comment-author='{html.escape(comment.author)}'"
     )
+    return (
+        f"<div class='{'reply' if is_reply else 'first'}' {attributes}>"
+        f"<span class='badge'>{kind}</span> "
+        f"<span class='muted' data-edit-slot>{html.escape(comment.author)} · {when}"
+        f"{_edited_note(comment)}</span>"
+        f"<div class='text'>{html.escape(comment.text)}</div>{_history_block(comment)}</div>"
+    )
+
+
+def _edited_note(comment: Comment) -> str:
+    """ "changed at …", with the editor's name when it was not the author."""
+    if not comment.edited_at:
+        return ""
+    when = html.escape(comment.edited_at[:16].replace("T", " "))
+    by = f" ({html.escape(comment.edited_by)})" if comment.edited_by != comment.author else ""
+    return f" · змінено {when}{by}"
+
+
+def _history_block(comment: Comment) -> str:
+    """Earlier versions of an edited comment, folded away but never gone."""
+    if not comment.history:
+        return ""
+    versions = "".join(
+        f"<div class='muted'>{html.escape(version['at'][:16].replace('T', ' '))} · "
+        f"{html.escape(version['by'])} · {html.escape(KINDS.get(version['kind'], version['kind']))}"
+        f"</div><div class='text'>{html.escape(version['text'])}</div>"
+        for version in comment.history
+    )
+    return f"<details class='history'><summary>історія змін</summary>{versions}</details>"
 
 
 def _thread_block(thread: Comment, runs_root: Path, titles: dict[str, str]) -> str:
@@ -124,12 +156,20 @@ def comments_page(
     return shell("Всі коментарі", body, count_open(threads))
 
 
+def _tree_prefix(url_path: str) -> str:
+    """The URL prefix of the served tree a path belongs to: ``/files/`` or ``/submission/``."""
+    return "/" + url_path.strip("/").split("/", 1)[0] + "/"
+
+
 def _breadcrumbs(url_path: str) -> str:
     """Links to every parent directory of a file page."""
-    parts = [part for part in url_path[len(FILES_PREFIX) :].split("/") if part]
+    prefix = _tree_prefix(url_path)
+    parts = [part for part in url_path[len(prefix) :].split("/") if part]
     crumbs = ["<a href='/'>головна</a>"]
+    if prefix != FILES_PREFIX:
+        crumbs.append(f"<a href='{APPROVED_PATH}'>{APPROVED_TITLE.lower()}</a>")
     for index, part in enumerate(parts[:-1]):
-        href = FILES_PREFIX + "/".join(parts[: index + 1]) + "/"
+        href = prefix + "/".join(parts[: index + 1]) + "/"
         crumbs.append(f"<a href='{html.escape(quote(href))}'>{html.escape(part)}</a>")
     return f"<p class='muted'>{' / '.join(crumbs)}</p>"
 
@@ -150,7 +190,7 @@ def directory_page(directory: Path, url_path: str, open_comments: int) -> str:
             f"<tr><td><a href='{html.escape(quote(url_path + name))}'>{html.escape(name)}</a></td>"
             f"<td class='n muted'>{size}</td></tr>"
         )
-    title = url_path[len(FILES_PREFIX) :].strip("/") or "runs"
+    title = url_path[len(_tree_prefix(url_path)) :].strip("/") or url_path.strip("/")
     body = (
         f"{_breadcrumbs(url_path)}<h1>{html.escape(title.split('/')[-1])}</h1>"
         f"<table data-noanchor><tbody>{''.join(rows)}</tbody></table>"
@@ -188,3 +228,30 @@ def csv_page(preview: CsvPreview, url_path: str, open_comments: int) -> str:
         f"<tbody>{rows}</tbody></table></div>"
     )
     return shell(name, body, open_comments)
+
+
+def markdown_page(text: str, url_path: str, open_comments: int) -> str:
+    """A Markdown file rendered for reading, with a link to its source.
+
+    Args:
+        text: the file's content, untrusted.
+        url_path: decoded URL path of the file.
+        open_comments: number for the navigation.
+    """
+    name = url_path.rsplit("/", 1)[-1]
+    body = (
+        f"{_breadcrumbs(url_path)}<p class='muted'><a href='{html.escape(quote(url_path))}?raw=1'>"
+        f"{html.escape(name)} як текст</a></p>{render_markdown(text)}"
+    )
+    return shell(name, body, open_comments)
+
+
+def approved_page(approved: Approved | None, open_comments: int) -> str:
+    """The approved snapshot on a page of its own."""
+    body = (
+        f"<h1>{APPROVED_TITLE}</h1><p class='sub'>Заморожена копія результатів для подачі. "
+        "Наступні запуски пайплайна її не змінюють; оновлює її лише власник командою "
+        "<code>make submission</code>.</p>"
+        f"{approved_block(approved)}"
+    )
+    return shell(APPROVED_TITLE, body, open_comments)

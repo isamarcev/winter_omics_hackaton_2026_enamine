@@ -1,7 +1,7 @@
 # Single entry point for every routine operation. Use these targets, not raw tools.
 UV ?= uv
 
-.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference serve reload share checks comments tasks
+.PHONY: help setup lint fmt typecheck test test-cov smoke report clean fixtures warmup compare bonus run-retrieval run-classification platemap reference serve reload share checks comments tasks submission
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-20s %s\n", $$1, $$2}'
@@ -79,6 +79,9 @@ comments:  ## print open dashboard comments grouped by page (ARGS=--all for reso
 
 tasks:  ## print dashboard tasks with their current status, grouped by assignee
 	@$(UV) run cellpainting tasks
+
+submission:  ## freeze the latest real-data runs into submission/ (BY="name" to sign it)
+	@$(UV) run cellpainting submission $(if $(BY),--by "$(BY)")
 
 clean:  ## remove caches and build leftovers
 	rm -rf .pytest_cache .ruff_cache .mypy_cache

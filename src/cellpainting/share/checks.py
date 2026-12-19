@@ -49,6 +49,12 @@ def _run(command: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
+def git_state() -> tuple[str | None, bool]:
+    """Short hash of HEAD and whether the working tree has uncommitted changes."""
+    commit = _run(GIT_HASH_COMMAND).stdout.strip() or None
+    return commit, bool(_run(GIT_DIRTY_COMMAND).stdout.strip())
+
+
 def run_checks(runs_root: str | Path) -> dict[str, Any]:
     """Run lint and tests once and store the summary.
 
@@ -60,12 +66,11 @@ def run_checks(runs_root: str | Path) -> dict[str, Any]:
     """
     lint = _run(LINT_COMMAND)
     tests = _run(TEST_COMMAND)
-    commit = _run(GIT_HASH_COMMAND)
-    dirty = _run(GIT_DIRTY_COMMAND)
+    commit, dirty = git_state()
     summary = {
         "at": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "commit": commit.stdout.strip() or None,
-        "uncommitted_changes": bool(dirty.stdout.strip()),
+        "commit": commit,
+        "uncommitted_changes": dirty,
         "lint": {"ok": lint.returncode == 0},
         "tests": {"ok": tests.returncode == 0, **parse_test_counts(tests.stdout)},
     }

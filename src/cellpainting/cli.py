@@ -25,6 +25,7 @@ from cellpainting.share.checks import run_checks
 from cellpainting.share.comments import format_threads, open_threads, read_comments
 from cellpainting.share.server import serve
 from cellpainting.share.tasks import format_tasks, read_tasks
+from cellpainting.submission.snapshot import DEFAULT_DESTINATION, build_submission
 from cellpainting.workflows import WORKFLOWS  # noqa: F401  (registers the workflows)
 from cellpainting.workflows.runner import execute
 
@@ -34,7 +35,7 @@ EXIT_USER_ERROR = 2
 
 COMMAND_TASKS = {"preprocess": "preprocess", "retrieve": "retrieval", "train": "classification"}
 #: Commands of the shared dashboard: they read a runs directory, not a workflow config.
-SHARE_COMMANDS = ("serve", "comments", "tasks", "checks")
+SHARE_COMMANDS = ("serve", "comments", "tasks", "checks", "submission")
 DEFAULT_RUNS_ROOT = "runs"
 
 
@@ -58,14 +59,35 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "generate a fixture, write the Enamine plate map, inspect a table, "
             "run a workflow, rebuild the run index, serve the read-only dashboard, "
-            "print its comments or tasks, or refresh its lint/test status"
+            "print its comments or tasks, refresh its lint/test status, or freeze the "
+            "current results into the submission folder"
         ),
     )
     parser.add_argument("--config", help="YAML workflow configuration")
+    _add_share_arguments(parser)
+    parser.add_argument("--verbose", action="store_true", help="log DEBUG records")
+    return parser
+
+
+def _add_share_arguments(parser: argparse.ArgumentParser) -> None:
+    """Options of the dashboard and submission commands."""
     parser.add_argument(
         "--runs", default=DEFAULT_RUNS_ROOT, help="runs directory for the dashboard commands"
     )
     parser.add_argument("--port", type=int, help="port for serve (default: $SHARE_PORT or 8787)")
+    parser.add_argument(
+        "--submission",
+        default=DEFAULT_DESTINATION,
+        help="submission folder: built by the submission command, shown by serve",
+    )
+    parser.add_argument("--by", help="submission: who approves this snapshot")
+    parser.add_argument(
+        "--source",
+        action="append",
+        default=[],
+        metavar="PART=SOURCE",
+        help="submission: read a part (warmup, main, bonus, bonus/reference) from another source",
+    )
     parser.add_argument(
         "--all", action="store_true", help="comments: include resolved threads as well"
     )
@@ -74,8 +96,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--plate", default="main", choices=["main", "bonus"], help="plate map to write"
     )
-    parser.add_argument("--verbose", action="store_true", help="log DEBUG records")
-    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -121,7 +141,13 @@ def _dispatch(args: argparse.Namespace, config: Config) -> int:
 def _share(args: argparse.Namespace) -> int:
     """Run a dashboard command; none of them touches a workflow."""
     if args.command == "serve":
-        serve(args.runs, args.port)
+        serve(args.runs, args.port, args.submission)
+        return 0
+    if args.command == "submission":
+        if any("=" not in item for item in args.source):
+            raise ConfigError("--source expects PART=SOURCE, for example main=enamine-4t1")
+        sources = dict(item.split("=", 1) for item in args.source)
+        sys.stdout.write(f"{build_submission(args.runs, args.submission, args.by, sources)}\n")
         return 0
     if args.command == "checks":
         summary = run_checks(args.runs)

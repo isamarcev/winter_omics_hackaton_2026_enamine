@@ -14,6 +14,13 @@ from urllib.parse import quote
 
 from cellpainting.reporting.branding import favicon, masthead
 from cellpainting.reporting.html import _number, stylesheet
+from cellpainting.share.approved import (
+    APPROVED_PATH,
+    APPROVED_TITLE,
+    Approved,
+    approved_block,
+    direction_note,
+)
 from cellpainting.share.comments import STATUS_OPEN, Comment
 from cellpainting.share.discovery import (
     BIOLOGISTS_REPORT,
@@ -56,6 +63,8 @@ SHELL_STYLE = """
           margin: 0 0 .8rem; }
 .thread.resolved { opacity: .65; }
 .thread .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: .2rem 0 .5rem; }
+.thread .history { font-size: .85rem; margin: 0 0 .5rem; }
+.thread .history summary { cursor: pointer; color: var(--muted); }
 .thread .reply { margin-left: 1rem; padding-left: .7rem; border-left: 2px solid var(--line); }
 .task { border: 1px solid var(--line); border-radius: .6rem; padding: .7rem 1rem;
         margin: 0 0 .7rem; }
@@ -138,6 +147,7 @@ def _navigation(open_comments: int) -> str:
     links += [(f"/d/{direction.slug}", direction.title) for direction in DIRECTIONS]
     links += [
         (f"{FILES_PREFIX}{BIOLOGISTS_REPORT}", "Звіт для біологів"),
+        (APPROVED_PATH, APPROVED_TITLE),
         ("/tasks", "Завдання"),
         ("/comments", f"Всі коментарі ({open_comments})"),
     ]
@@ -216,7 +226,11 @@ def _headline_block(run: Run) -> str:
 
 
 def _direction_card(
-    direction: Direction, runs: list[Run], threads: list[Comment], tasks: Sequence[Task]
+    direction: Direction,
+    runs: list[Run],
+    threads: list[Comment],
+    tasks: Sequence[Task],
+    approved: Approved | None = None,
 ) -> str:
     """One direction on the home page."""
     own = runs_of(runs, direction)
@@ -226,7 +240,8 @@ def _direction_card(
     return (
         f"<section class='dir' data-ckey='card:{slug}'>"
         f"<div class='dir-title' data-cslot><a href='/d/{slug}'>{html.escape(direction.title)}"
-        f"</a></div><p class='muted'>{html.escape(direction.blurb)}</p>"
+        f"</a></div><p class='muted'>{html.escape(direction.blurb)} "
+        f"{direction_note(approved, direction.slug)}</p>"
         f"{blocks or "<p class='muted'>Запусків ще немає.</p>"}"
         f"<p class='muted'><a href='/d/{slug}'>Усі запуски: {len(own)}</a> · "
         f"відкритих коментарів: {count_open(threads, direction.slug)} · "
@@ -265,8 +280,9 @@ def home_page(
     has_summary: bool,
     now: datetime | None = None,
     tasks: Sequence[Task] = (),
+    approved: Approved | None = None,
 ) -> str:
-    """The landing page: three directions, the summary report and the checks.
+    """The landing page: the approved snapshot, three directions, the report and the checks.
 
     Args:
         runs: every discovered run, real data first.
@@ -275,9 +291,12 @@ def home_page(
         has_summary: whether the biologists' summary report exists.
         now: current time, for the age of the checks.
         tasks: work items in their current state, for the open counts on the cards.
+        approved: the approved snapshot, or None when there is none yet.
     """
     directions = list(DIRECTIONS) + ([OTHER] if runs_of(runs, OTHER) else [])
-    cards = "".join(_direction_card(direction, runs, threads, tasks) for direction in directions)
+    cards = "".join(
+        _direction_card(direction, runs, threads, tasks, approved) for direction in directions
+    )
     summary = (
         f"<p class='note'><a href='{FILES_PREFIX}{BIOLOGISTS_REPORT}'>Зведений звіт для біологів"
         "</a> — що зроблено по кожному завданню, на що звернути увагу і де в нас питання.</p>"
@@ -288,7 +307,8 @@ def home_page(
         "<h1>Cell Painting: наша робота</h1>"
         "<p class='sub'>Три напрями, їхні запуски і звіти. Біля заголовків, таблиць і рисунків є "
         "кнопка 💬 — залиште питання, зауваження чи уточнення просто на елементі.</p>"
-        f"{summary}<div class='dirs'>{cards}</div>"
+        f"<h2>{APPROVED_TITLE}</h2>{approved_block(approved)}"
+        f"<h2>Напрями</h2>{summary}<div class='dirs'>{cards}</div>"
         f"<h2>Перевірки</h2>{_checks_block(checks, now or datetime.now().astimezone())}"
         f"<p class='muted'><a href='{FILES_PREFIX}index.html'>Таблиця всіх запусків із метриками"
         "</a></p>"
@@ -296,11 +316,13 @@ def home_page(
     return shell("Cell Painting: наша робота", body, count_open(threads))
 
 
-def _run_row(run: Run) -> str:
+def _run_row(run: Run, approved_runs: set[tuple[str, str, str]]) -> str:
     """One run on a direction page."""
     base = html.escape(quote(run.url))
     sections = " · ".join(f"<a href='{base}{name}/'>{name}</a>" for name in run.sections)
     latest = " <span class='badge ok'>latest</span>" if run.is_latest else ""
+    if (run.source, run.task, run.name) in approved_runs:
+        latest += " <span class='badge ok'>затверджено</span>"
     numbers = ", ".join(
         f"{html.escape(label)}: {_number(value)}" for label, value in headlines(run)
     )
@@ -312,22 +334,29 @@ def _run_row(run: Run) -> str:
     )
 
 
-def direction_page(direction: Direction, runs: list[Run], threads: list[Comment]) -> str:
+def direction_page(
+    direction: Direction,
+    runs: list[Run],
+    threads: list[Comment],
+    approved: Approved | None = None,
+) -> str:
     """Every run of one direction, grouped by source and task, newest first."""
+    approved_runs = approved.run_keys() if approved else set()
     groups: dict[tuple[str, str], list[Run]] = {}
     for run in runs_of(runs, direction):
         groups.setdefault((run.source, run.task), []).append(run)
     parts = [
         f"<h1>{html.escape(direction.title)}</h1><p class='sub'>{html.escape(direction.blurb)} "
-        f"Відкритих коментарів: {count_open(threads, direction.slug)}.</p>"
+        f"Відкритих коментарів: {count_open(threads, direction.slug)}. "
+        f"{direction_note(approved, direction.slug)}</p>"
     ]
     for (source, task), group in groups.items():
         synthetic = " (синтетичні дані)" if group[0].is_synthetic else ""
+        rows = "".join(_run_row(run, approved_runs) for run in group)
         parts.append(
             f"<h2>{html.escape(source)} · {html.escape(task)}{synthetic}</h2><div class='scroll'>"
             "<table data-noanchor><thead><tr><th>Запуск</th><th>Звіт</th><th>Файли</th>"
-            f"<th>Головні числа</th></tr></thead><tbody>{''.join(map(_run_row, group))}"
-            "</tbody></table></div>"
+            f"<th>Головні числа</th></tr></thead><tbody>{rows}</tbody></table></div>"
         )
     if not groups:
         parts.append("<p>Запусків у цьому напрямі ще немає.</p>")
