@@ -52,13 +52,21 @@ def _steps(task: Task) -> str:
 
 
 def _result(task: Task) -> str:
-    """What came out of the task, in the words of whoever closed it."""
-    if not task.result:
-        return ""
-    who = f"{task.result_by} · {task.result_at[:16].replace('T', ' ')}"
+    """What came out of the task, and the field to write or replace it at any status."""
+    key = html.escape(task.id)
+    shown = ""
+    if task.result:
+        who = f"{task.result_by} · {task.result_at[:16].replace('T', ' ')}"
+        shown = (
+            f"<div class='text'>{render_text(task.result)}"
+            f"<br><span class='muted'>{html.escape(who)}</span></div>"
+        )
     return (
-        f"<div class='label'>Результат</div><div class='text'>{render_text(task.result)}"
-        f"<br><span class='muted'>{html.escape(who)}</span></div>"
+        f"<div class='label'>Результат</div>{shown}"
+        f"<textarea data-task-result='{key}' rows='3' style='width:100%;margin-top:.4rem' "
+        f"placeholder='Що вийшло або де це знайти'>{html.escape(task.result)}</textarea>"
+        f"<p><button type='button' data-task-result-save='{key}' "
+        f"data-task-current='{task.status}'>Зберегти результат</button></p>"
     )
 
 

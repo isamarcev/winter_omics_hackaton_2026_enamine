@@ -130,6 +130,7 @@ def test_a_result_note_is_kept_with_the_task_and_shown_on_its_card(app, cookie):
     assert (first.result, first.result_by) == ("Причину <b>не</b> розділити", "Ліза")
     page = get(app, "/tasks", cookie).body.decode("utf-8")
     assert "Результат" in page and "Причину &lt;b&gt;не&lt;/b&gt; розділити" in page
+    assert "data-task-result='second'" in page and "data-task-result-save='second'" in page
     too_long = {"status": "done", "note": "a" * 5000}
     assert post(app, "/api/tasks/first/status", too_long, cookie).status == 400
     assert post(app, "/api/tasks/first/status", {"status": "done", "note": 5}, cookie).status == 400

@@ -819,7 +819,11 @@ WIDGET_SCRIPT = r"""
     document.querySelectorAll('[data-task-status]').forEach(function (button) {
       button.addEventListener('click', function () {
         var body = { status: button.dataset.taskStatus };
-        if (body.status === 'done') {
+        var field = document.querySelector('[data-task-result="' + button.dataset.taskId + '"]');
+        var written = field ? field.value.trim() : '';
+        if (written) {
+          body.note = written;
+        } else if (body.status === 'done') {
           // why: a closed task with no trace of its answer leaves the team guessing what came out
           var note = prompt('Що вийшло? Напишіть результат або де його знайти. '
             + 'Можна лишити порожнім.', '');
@@ -827,6 +831,16 @@ WIDGET_SCRIPT = r"""
           body.note = note;
         }
         taskPost(button.dataset.taskId, 'status', body);
+      });
+    });
+    document.querySelectorAll('[data-task-result-save]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var id = button.dataset.taskResultSave;
+        var field = document.querySelector('[data-task-result="' + id + '"]');
+        var text = field ? field.value.trim() : '';
+        if (!text) { alert('Напишіть результат перед збереженням.'); return; }
+        // why: the result rides on a status event, so saving repeats the current status
+        taskPost(id, 'status', { status: button.dataset.taskCurrent, note: text });
       });
     });
     document.querySelectorAll('[data-task-step]').forEach(function (box) {
