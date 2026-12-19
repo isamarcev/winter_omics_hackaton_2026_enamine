@@ -13,6 +13,10 @@ difference unattributable. What this workflow adds are the five answers.
 | 4, per well: how reliably? | ``separability*.csv`` |
 | 5. What does the picture show? | ``embedding-*.csv`` and the figures drawn from them |
 | — the trap | ``count-dependence.csv``, ``density-sensitivity.csv`` |
+
+The declared deviations from the warm-up recipe — a pooled scale with its own
+null, and the shared axis — are computed in
+:mod:`cellpainting.workflows.compare_robust` and written next to these.
 """
 
 from __future__ import annotations
@@ -66,6 +70,7 @@ from cellpainting.reporting.figures import (
     similarity_clustermap,
 )
 from cellpainting.workflows.base import WorkflowContext, WorkflowResult, register_workflow
+from cellpainting.workflows.compare_robust import robust_extension
 from cellpainting.workflows.warmup import fit_warmup_preprocessor
 
 logger = logging.getLogger(__name__)
@@ -82,8 +87,11 @@ def run(context: WorkflowContext) -> WorkflowResult:
     profiles = processed.groupby(conditions, sort=False).median()
     groups = group_by(preprocessor.features, warmup.group_by)
 
-    effects = effect_table(profiles, groups)
     annotations = _annotations(table, profiles, warmup.condition)
+    # why: the deviation from the warm-up scale lives next to the official
+    # numbers, in its own columns and files, so the two can be compared.
+    robust = robust_extension(context, table, preprocessor, annotations)
+    effects = effect_table(profiles, groups).join(robust.effects)
     sensitivity = _density_sensitivity(context, table, processed, conditions, effects)
     significance = _significance(context, processed, conditions, effects)
     position = _column_effect(context, table, processed, conditions)
@@ -98,11 +106,13 @@ def run(context: WorkflowContext) -> WorkflowResult:
     figures += _embedding_figures(context, table, processed)
     metrics = _metrics(effects, sensitivity, significance, position, analysis)
     return WorkflowResult(
-        metrics={**metrics, **_separability_metrics(separability)},
+        metrics={**metrics, **robust.metrics, **_separability_metrics(separability)},
         processed=processed,
         preprocessor=preprocessor,
-        notes=_notes(sensitivity, significance, position) + _separability_note(separability),
-        figures=figures,
+        notes=_notes(sensitivity, significance, position)
+        + robust.notes
+        + _separability_note(separability),
+        figures=figures + robust.figures,
     )
 
 

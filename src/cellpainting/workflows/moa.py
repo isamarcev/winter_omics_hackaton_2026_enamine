@@ -16,6 +16,16 @@ import logging
 
 import pandas as pd
 
+from cellpainting.bonus.derived import (
+    DerivedSpec,
+    derived_values,
+    load_derived_spec,
+    match_reference,
+    read_reference_directions,
+    reference_agreement,
+    summarize_changes,
+    well_changes,
+)
 from cellpainting.bonus.moa_evidence import (
     EvidenceBook,
     evidence_matrix,
@@ -23,9 +33,11 @@ from cellpainting.bonus.moa_evidence import (
     rank_classes,
     read_observations,
 )
+from cellpainting.bonus.reference import CONTROL, LIBRARY
 from cellpainting.exceptions import WorkflowError
 from cellpainting.features import count_feature as find_count_feature
 from cellpainting.profiling.cell_count import cell_count_summary
+from cellpainting.reporting.figures import well_strip_figure
 from cellpainting.workflows.base import WorkflowContext, WorkflowResult, register_workflow
 from cellpainting.workflows.warmup import fit_warmup_preprocessor
 
@@ -63,13 +75,90 @@ def run(context: WorkflowContext) -> WorkflowResult:
     ):
         context.run.table(name, frame)
 
+    derived = _derived(context, treated)
     return WorkflowResult(
-        metrics=_metrics(consensus, observations, counts, book),
+        metrics={**_metrics(consensus, observations, counts, book), **derived["metrics"]},
         processed=processed,
         preprocessor=preprocessor,
-        notes=_notes(consensus, observations),
-        sidecars={"moa_classes": bonus.classes},
+        notes=_notes(consensus, observations) + derived["notes"],
+        sidecars={"moa_classes": bonus.classes, "reference_directions": derived["reference"]},
+        figures=derived["figures"],
     )
+
+
+def _derived(context: WorkflowContext, treated: list[str]) -> dict:
+    """Derived quantities per well and, when a reference is named, their match to it.
+
+    Nothing here feeds the ranking above: the ranking is argued from the
+    declared expectations, this is the same question asked of a public dataset.
+    """
+    warmup, bonus = context.config.warmup, context.config.bonus
+    spec = load_derived_spec(bonus.classes)
+    frame = context.table.frame
+    values = derived_values(frame, spec)
+    empty = {"metrics": {}, "notes": "", "figures": [], "reference": None}
+    if values.empty:
+        return empty
+    conditions = frame[warmup.condition]
+    keep = conditions.isin([warmup.control_condition, *treated]).to_numpy()
+    values, conditions = values[keep], conditions[keep]
+    summary = summarize_changes(values, conditions, warmup.control_condition, spec)
+    context.run.table("moa-derived.csv", summary)
+    wells = well_changes(values, conditions, warmup.control_condition)
+    labels = {quantity.id: quantity.label for quantity in spec.quantities}
+    shown = wells[wells.quantity.isin(_reference_ids(spec))].assign(
+        label=lambda rows: rows.quantity.map(labels)
+    )
+    figures = well_strip_figure(shown, context.run, context.config.source)
+    if not bonus.reference_directions:
+        return {**empty, "figures": figures}
+    return {**_reference_match(context, summary, spec), "figures": figures}
+
+
+def _reference_ids(spec: DerivedSpec) -> list[str]:
+    """The quantities that have a counterpart in the reference."""
+    return [quantity.id for quantity in spec.quantities if quantity.reference]
+
+
+def _reference_match(context: WorkflowContext, summary: pd.DataFrame, spec: DerivedSpec) -> dict:
+    """Compare the observed directions with the class directions of the reference run."""
+    path = context.config.bonus.reference_directions
+    directions = read_reference_directions(path)
+    classes = directions[~directions.class_id.isin([LIBRARY, CONTROL])]
+    control = context.config.warmup.control_condition
+    # why: the control is unchanged by construction; matching it to classes that
+    # change nothing would look like evidence.
+    comparable = summary[
+        summary.quantity.isin(_reference_ids(spec)) & summary.condition_id.ne(control)
+    ]
+    matches = match_reference(comparable, classes, spec)
+    agreement = reference_agreement(matches)
+    changed = comparable[comparable.state.ne("unchanged")].groupby("condition_id").size()
+    agreement["changed_observations"] = (
+        agreement.condition_id.map(changed).fillna(0).astype(int).to_numpy()
+    )
+    context.run.table("moa-reference-match.csv", matches)
+    context.run.table("moa-reference-agreement.csv", agreement)
+    active = changed.index.tolist()
+    scores = {
+        condition: rows.set_index("class_id").score.astype(int).to_dict()
+        for condition, rows in agreement.groupby("condition_id", sort=False)
+        if condition in active
+    }
+    listed = "; ".join(
+        f"{condition}: " + ", ".join(f"{key} {value:+d}" for key, value in ranked.items())
+        for condition, ranked in scores.items()
+    )
+    return {
+        "metrics": {"reference_agreement": scores},
+        "notes": (
+            " Звірка похідних величин із референсом (збіг напрямку +1, протилежний −1), лише "
+            f"умови, де щось вийшло за поріг |z| ≥ {spec.threshold:g}: {listed or 'таких немає'}."
+            " Це сумісність за кількома залежними ознаками на іншій лінії клітин, а не "
+            "ймовірність класу."
+        ),
+        "reference": path,
+    }
 
 
 def _treated_conditions(table, profiles: pd.DataFrame, warmup, bonus) -> list[str]:

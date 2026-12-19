@@ -69,6 +69,32 @@ def test_every_question_leaves_an_artifact(comparison):
         assert (comparison / "tables" / name).is_file(), name
 
 
+def test_the_declared_deviations_sit_next_to_the_official_numbers(comparison):
+    measures = pd.read_csv(comparison / "tables" / "effect-measures.csv").set_index("condition_id")
+    assert {"effect_rms", "effect_rms_pooled"} <= set(measures.columns)
+    assert measures.loc["DMSO", "effect_rms_pooled"] == 0.0
+    significance = pd.read_csv(comparison / "tables" / "effect-significance-pooled.csv")
+    assert bool(significance.set_index("condition_id").loc["Cmpd 1 EC90", "above_noise"])
+    sensitivity = pd.read_csv(comparison / "tables" / "control-sensitivity.csv")
+    assert len(sensitivity) == 4 * 12  # four left-out control wells by twelve treated conditions
+    assert len(pd.read_csv(comparison / "tables" / "dose-response-pooled.csv")) == 4
+
+
+def test_the_shared_axis_splits_every_treated_condition(comparison):
+    summary = pd.read_csv(comparison / "tables" / "shared-axis.csv")
+    assert len(summary) == 12
+    assert summary.shared_fraction.between(0, 1).all()
+    assert summary.groupby("compound_id").defines_axis.sum().eq(2).all()  # weakest dose left out
+    assert set(summary.loc[~summary.defines_axis, "dose"]) == {"EC20"}
+    for name in (
+        "shared-axis-residuals.csv",
+        "shared-axis-residual-groups.csv",
+        "shared-axis-residual-direction.csv",
+    ):
+        assert (comparison / "tables" / name).is_file(), name
+    assert (comparison / "figures" / "shared-axis.png").is_file()
+
+
 def test_the_task_figures_are_in_the_run(comparison):
     for name in (
         "morphological-profiles.png",

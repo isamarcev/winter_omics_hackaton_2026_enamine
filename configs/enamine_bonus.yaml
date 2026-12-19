@@ -43,3 +43,5 @@ warmup:
 bonus:
   classes: configs/moa_classes.yaml
   compound: Cmpd X
+  # Напрямки класів із запуску `make reference`; без цього файла звірка пропускається.
+  reference_directions: runs/lincs-cpg0004-a549/moa_reference/latest/tables/moa-reference-directions.csv

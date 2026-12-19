@@ -339,6 +339,134 @@ def pair_similarity_figure(
     return [_save(figure, axes, run, title, name)]
 
 
+def shared_axis_figure(
+    summary: pd.DataFrame, run: RunDir, title: str, name: str = "shared axis"
+) -> list[Path]:
+    """How much of every profile is the response the compounds share.
+
+    A stacked bar per condition on the squared scale, where the two parts add
+    up exactly: grey is the projection on the shared axis, the compound's
+    colour is what is left. The share is printed above the bar.
+    """
+    if summary.empty:
+        return []
+    palette = _compound_palette(summary.compound_id)
+    shared, residual = np.square(summary.shared_rms), np.square(summary.residual_rms)
+    positions = np.arange(len(summary))
+    figure, axes = plt.subplots(figsize=(max(7.0, 0.62 * len(summary)), 4.6))
+    axes.bar(positions, shared, color=UNKNOWN_GROUP_COLOUR)
+    axes.bar(positions, residual, bottom=shared, color=summary.compound_id.map(palette).tolist())
+    for position, row in zip(positions, summary.itertuples(), strict=True):
+        axes.text(
+            position,
+            row.effect_rms**2,
+            f"{row.shared_fraction:.0%}",
+            ha="center",
+            va="bottom",
+            fontsize=8,
+        )
+    axes.set_xticks(positions, summary.condition_id, rotation=60, ha="right", fontsize=8)
+    axes.set_ylabel("Енергія профілю (середній z², об'єднаний розкид)")
+    handles = [Patch(color=UNKNOWN_GROUP_COLOUR, label="спільна вісь")] + [
+        Patch(color=colour, label=f"власний залишок: {compound}")
+        for compound, colour in palette.items()
+    ]
+    axes.legend(handles=handles, frameon=False, fontsize=8)
+    return [_save(figure, axes, run, title, name)]
+
+
+def shared_axis_count_figure(
+    summary: pd.DataFrame, run: RunDir, title: str, name: str = "shared axis vs cell count"
+) -> list[Path]:
+    """The size of the shared response against the cells that are left.
+
+    One line per compound through its doses; the x axis runs from a full well
+    to an empty one, so a shared axis that follows cell loss climbs to the right.
+    """
+    from cellpainting.analysis.dose_response import sort_doses
+
+    if summary.empty:
+        return []
+    palette = _compound_palette(summary.compound_id)
+    figure, axes = plt.subplots(figsize=(7, 4.5))
+    for compound, rows in summary.groupby("compound_id", sort=False):
+        order = sort_doses(list(rows.dose))
+        ranked = rows.set_index("dose").loc[order]
+        axes.plot(
+            ranked.count_percent_of_control,
+            ranked.shared_rms,
+            marker="o",
+            color=palette[compound],
+            label=str(compound),
+        )
+        for dose, row in ranked.iterrows():
+            axes.annotate(
+                str(dose),
+                (row.count_percent_of_control, row.shared_rms),
+                textcoords="offset points",
+                xytext=(5, 4),
+                fontsize=7,
+                color=palette[compound],
+            )
+    axes.invert_xaxis()
+    axes.set_xlabel("Клітин, % від контролю")
+    axes.set_ylabel("Величина по спільній осі (RMS z)")
+    axes.grid(alpha=0.25)
+    axes.legend(frameon=False, fontsize=8)
+    return [_save(figure, axes, run, title, name)]
+
+
+def well_strip_figure(
+    wells: pd.DataFrame, run: RunDir, title: str, name: str = "derived quantities"
+) -> list[Path]:
+    """Every well of every condition, one panel per quantity.
+
+    With three replicates a bar would hide the only thing worth seeing: where
+    the individual wells sit against the spread of the control wells.
+
+    Args:
+        wells: long table with ``label``, ``condition_id`` and
+            ``percent_of_control`` — the change of one well in percent.
+        run: the run directory.
+        title: dataset title.
+        name: figure name.
+    """
+    labels = list(dict.fromkeys(wells.label))
+    if not labels:
+        return []
+    conditions = list(dict.fromkeys(wells.condition_id))
+    figure, panels = plt.subplots(
+        1, len(labels), figsize=(3.6 * len(labels), 4.0), sharey=True, squeeze=False
+    )
+    for axes, label in zip(panels[0], labels, strict=True):
+        rows = wells[wells.label == label]
+        for position, condition in enumerate(conditions):
+            values = rows.loc[rows.condition_id == condition, "percent_of_control"].to_numpy()
+            spread = np.linspace(-0.15, 0.15, values.size) if values.size > 1 else np.zeros(1)
+            colour = CONTROL_COLOUR if position == 0 else COMPOUND_COLOURS[0]
+            axes.scatter(position + spread, values, s=26, color=colour, zorder=3)
+            axes.hlines(values.mean(), position - 0.28, position + 0.28, color="black", lw=1.4)
+        axes.axhline(0, color=UNKNOWN_GROUP_COLOUR, lw=0.8)
+        axes.set_xticks(range(len(conditions)), conditions, rotation=45, ha="right", fontsize=8)
+        axes.set_title(label, fontsize=9)
+    panels[0][0].set_ylabel("% від середнього контролю")
+    figure.suptitle(f"{title} | {name}", fontsize=10)
+    destination = run.figure_path(name)
+    figure.tight_layout()
+    figure.savefig(destination, dpi=140)
+    plt.close(figure)
+    logger.info("wrote figure %s", destination)
+    return [destination]
+
+
+def _compound_palette(compounds: pd.Series) -> dict[object, str]:
+    """One colour per compound, in order of first appearance."""
+    return {
+        compound: COMPOUND_COLOURS[index % len(COMPOUND_COLOURS)]
+        for index, compound in enumerate(dict.fromkeys(compounds))
+    }
+
+
 def _order_by_group(
     profiles: pd.DataFrame, groups: dict[str, list[str]]
 ) -> tuple[pd.DataFrame, list[tuple[str, int, int]]]:

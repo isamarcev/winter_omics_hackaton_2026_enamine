@@ -219,8 +219,13 @@ class AnalysisConfig:
     alpha: float = 0.05
     embeddings: list[str] = field(default_factory=lambda: ["pca", "tsne", "umap"])
     embedding_neighbours: int = 8
+    #: Weakest doses of each compound left out when the shared axis is estimated:
+    #: a profile that does not clear the noise has no direction worth averaging.
+    shared_axis_skip_doses: int = 1
 
     def __post_init__(self) -> None:
+        if self.shared_axis_skip_doses < 0:
+            raise ConfigError("analysis.shared_axis_skip_doses must not be negative")
         unknown_embeddings = set(self.embeddings) - EMBEDDINGS
         if unknown_embeddings:
             raise ConfigError(f"Unknown embeddings: {sorted(unknown_embeddings)}")
@@ -248,6 +253,9 @@ class BonusConfig:
     classes: str = "configs/moa_classes.yaml"
     compound: str | None = None
     reference: str = "configs/lincs_reference.yaml"
+    #: ``moa-reference-directions.csv`` of a finished ``moa_reference`` run; when
+    #: set, the derived quantities of compound X are put next to it.
+    reference_directions: str | None = None
 
     def __post_init__(self) -> None:
         if not self.classes:

@@ -72,8 +72,13 @@ classes:
     expects:
       - {observation: nuclear_area, direction: up, weight: 1.0,
          note: "збільшені ядра при зупинці в G2"}
-      - {observation: dna_intensity, direction: up, weight: 0.5,
-         note: "вогнища пошкодження і конденсований хроматин"}
+      # 19.12: було «up» (вогнища пошкодження, конденсований хроматин). У референсі
+      # LINCS (A549, 19 інгібіторів топоізомераз) середня інтенсивність падає у 63 %
+      # сполук і не росте в жодної: runs/lincs-cpg0004-a549/moa_reference,
+      # moa-reference-vs-expectations.csv. Виправлено аналітиками за референсом;
+      # біологам лишається підтвердити й додати літературне джерело.
+      - {observation: dna_intensity, direction: down, weight: 0.5,
+         note: "більше ядро при тій самій кількості ДНК: середня інтенсивність падає (LINCS: ↓ у 63 % сполук класу)"}
       - {observation: nuclear_shape, direction: any, weight: 0.5}
   - id: D
     label: Інгібітори мітотичних кіназ (Aurora, PLK)
@@ -93,3 +98,31 @@ classes:
       - {observation: rna_signal, direction: down, weight: 1.0,
          note: "менше рибосомної РНК і ядерець"}
       - {observation: mito_signal, direction: any, weight: 0.5}
+
+# Величини, яких у бонусному наборі немає, але які можна оцінити з наявних.
+# Значення = добуток numerator / добуток denominator по лунці. Це оцінки із
+# середніх по лунці, а не виміри: розподілу по клітинах немає.
+#   reference — id спостереження в configs/lincs_reference.yaml з тим самим змістом;
+#   threshold — |z| на об'єднаному розкиді реплікатів, з якого зміна вважається зміною.
+# У ранжування класів вище ці величини не входять: вони читаються поруч.
+derived:
+  threshold: 3.0
+  quantities:
+    - {id: nuclear_area, label: "Площа ядра", reference: nuclear_area,
+       numerator: ["Nuclei Area wv1"]}
+    - {id: dna_intensity, label: "Середня інтенсивність ДНК", reference: dna_intensity,
+       numerator: ["Nuclei Intensity wv1"]}
+    - {id: dna_content, label: "Сумарна ДНК (площа × інтенсивність)", reference: dna_content,
+       numerator: ["Nuclei Area wv1", "Nuclei Intensity wv1"]}
+    - {id: cell_area, label: "Площа клітини", reference: cell_area,
+       numerator: ["Cells Area wv5"]}
+    - {id: nucleus_share, label: "Частка ядра в клітині",
+       numerator: ["Nuclei Area wv1"], denominator: ["Cells Area wv5"]}
+    - {id: rna_objects_per_cell, label: "РНК-об'єктів на клітину",
+       numerator: ["Organelles 1 Org per Cell wv3"]}
+    - {id: rna_objects_per_area, label: "РНК-об'єктів на одиницю площі клітини",
+       numerator: ["Organelles 1 Org per Cell wv3"], denominator: ["Cells Area wv5"]}
+    - {id: agp_objects_per_cell, label: "AGP-об'єктів на клітину",
+       numerator: ["Organelles Org per Cell wv4"]}
+    - {id: agp_objects_per_area, label: "AGP-об'єктів на одиницю площі клітини",
+       numerator: ["Organelles Org per Cell wv4"], denominator: ["Cells Area wv5"]}
