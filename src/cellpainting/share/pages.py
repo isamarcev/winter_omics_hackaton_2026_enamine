@@ -15,7 +15,6 @@ from urllib.parse import quote
 from cellpainting.reporting.branding import favicon, masthead
 from cellpainting.reporting.html import _number, stylesheet
 from cellpainting.share.approved import (
-    APPROVED_PATH,
     APPROVED_TITLE,
     Approved,
     approved_block,
@@ -35,6 +34,7 @@ from cellpainting.share.discovery import (
     headlines,
     runs_of,
 )
+from cellpainting.share.navigation import nav_links
 from cellpainting.share.tasks import Task
 
 SECONDS_PER_MINUTE = 60
@@ -142,16 +142,11 @@ def shell(title: str, body: str, open_comments: int | None = None) -> str:
 
 
 def _navigation(open_comments: int) -> str:
-    """Links present on every page behind the login."""
-    links = [("/", "Головна")]
-    links += [(f"/d/{direction.slug}", direction.title) for direction in DIRECTIONS]
-    links += [
-        (f"{FILES_PREFIX}{BIOLOGISTS_REPORT}", "Звіт для біологів"),
-        (APPROVED_PATH, APPROVED_TITLE),
-        ("/tasks", "Завдання"),
-        ("/comments", f"Всі коментарі ({open_comments})"),
-    ]
-    items = "".join(f"<a href='{href}'>{html.escape(text)}</a>" for href, text in links)
+    """Links present on every page behind the login; the drawer shows the same ones."""
+    items = "".join(
+        f"<a href='{html.escape(link.href)}'>{html.escape(link.label)}</a>"
+        for link in nav_links(open_comments)
+    )
     return f"<nav class='nav'>{items}</nav>"
 
 

@@ -220,7 +220,7 @@ class ShareApp:
         if path == TASKS_PATH:
             tasks, problem = read_tasks(self.runs_root)
             document = tasks_page(tasks, problem, self.store.threads(), request.query)
-            return _html(inject_widget(document, TASKS_PATH))
+            return _html(self._widget(document, TASKS_PATH))
         if path == COMMENTS_API:
             page = request.query.get("page", "")
             threads = [thread for thread in self.store.threads() if thread.page == page]
@@ -230,7 +230,7 @@ class ShareApp:
         if path.startswith(FILES_PREFIX):
             return self._file(request, self.runs_root, FILES_PREFIX)
         if path == APPROVED_PATH:
-            return _html(inject_widget(approved_page(self._approved(), self._open_count()), path))
+            return _html(self._widget(approved_page(self._approved(), self._open_count()), path))
         if path.startswith(SUBMISSION_PREFIX) and self.submission_root.is_dir():
             return self._file(request, self.submission_root, SUBMISSION_PREFIX)
         return self._not_found()
@@ -239,7 +239,8 @@ class ShareApp:
         """The same answer for missing, private and out-of-bounds paths."""
         text = "Такої сторінки чи файлу тут немає."
         document = message_page("Не знайдено", text, self._open_count())
-        return _html(document, HTTPStatus.NOT_FOUND)
+        # why: an empty page key takes no comments; the page still gets the navigation drawer
+        return _html(self._widget(document, "", anchors=False), HTTPStatus.NOT_FOUND)
 
     def _home(self) -> Response:
         """The landing page."""
@@ -252,7 +253,7 @@ class ShareApp:
             tasks=read_tasks(self.runs_root)[0],
             approved=self._approved(),
         )
-        return _html(inject_widget(document, "/"))
+        return _html(self._widget(document, "/"))
 
     def _direction(self, path: str) -> Response:
         """One direction's runs."""
@@ -262,7 +263,7 @@ class ShareApp:
         document = direction_page(
             direction, discover_runs(self.runs_root), self.store.threads(), self._approved()
         )
-        return _html(inject_widget(document, f"{DIRECTION_PREFIX}{direction.slug}"))
+        return _html(self._widget(document, f"{DIRECTION_PREFIX}{direction.slug}"))
 
     def _comments_page(self, request: Request) -> Response:
         """Every comment, with status toggles but no comment buttons of its own."""
@@ -273,7 +274,7 @@ class ShareApp:
             query.get("status", ""),
             query.get("direction", ""),
         )
-        return _html(inject_widget(document, "/comments", anchors=False))
+        return _html(self._widget(document, "/comments", anchors=False))
 
     def _approved(self) -> Approved | None:
         """The approved snapshot compared with the current runs; None when there is none."""
@@ -291,20 +292,26 @@ class ShareApp:
             if not path.endswith("/"):
                 return _redirect(quote(path) + "/")
             document = directory_page(resolved, path, self._open_count())
-            return _html(inject_widget(document, key, run))
+            return _html(self._widget(document, key, run))
         if resolved.suffix.lower() == ".html":
             document = resolved.read_text(encoding="utf-8", errors="replace")
-            return _html(inject_widget(document, key, run))
+            return _html(self._widget(document, key, run))
         if resolved.suffix.lower() == ".csv" and "raw" not in request.query:
             document = csv_page(read_csv_preview(resolved), path, self._open_count())
-            return _html(inject_widget(document, key, run))
+            return _html(self._widget(document, key, run))
         if resolved.suffix.lower() == ".md" and "raw" not in request.query:
             text = resolved.read_text(encoding="utf-8", errors="replace")
             document = markdown_page(text, path, self._open_count())
-            return _html(inject_widget(document, key, run))
+            return _html(self._widget(document, key, run))
         kind = content_type(resolved)
         headers = {"Content-Disposition": "attachment"} if kind == BINARY_TYPE else {}
         return Response(content_type=kind, headers=headers, file=resolved)
+
+    def _widget(
+        self, document: str, page: str, run: str | None = None, anchors: bool = True
+    ) -> str:
+        """A page with the comment widget and the navigation drawer added."""
+        return inject_widget(document, page, run, anchors, self._open_count())
 
     def _open_count(self) -> int:
         """Open threads, for the navigation."""

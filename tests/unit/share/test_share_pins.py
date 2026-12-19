@@ -170,3 +170,12 @@ def test_the_injected_widget_carries_the_pin_mode_control():
 def test_the_widget_links_the_header_logo_to_the_home_page():
     page = inject_widget("<html><body><header class='masthead'></header></body></html>", PAGE)
     assert "linkMasthead" in page and "link.href = '/'" in page
+
+
+def test_a_page_without_a_header_gets_one_and_keeps_a_single_copy():
+    bare = inject_widget("<html><body class='x'><h1>Title</h1></body></html>", "/p")
+    assert bare.count("<header class='masthead'>") == 1
+    assert bare.index("<header class='masthead'>") < bare.index("<h1>Title</h1>")
+
+    again = inject_widget(bare, "/p")
+    assert again.count("<header class='masthead'>") == 1

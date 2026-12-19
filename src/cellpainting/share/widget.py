@@ -1,4 +1,4 @@
-"""The comment widget injected into every HTML page at serve time.
+"""The comment widget and the navigation drawer injected into every HTML page at serve time.
 
 Reports are generated elsewhere and stay untouched on disk: the server adds
 one style and one script before ``</body>`` when it sends a page. The script
@@ -18,11 +18,28 @@ builds HTML from it.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
+from cellpainting.reporting.branding import masthead
 from cellpainting.share.comments import KINDS, MAX_AUTHOR_LENGTH, MAX_TEXT_LENGTH
+from cellpainting.share.navigation import drawer_markup
 
 BODY_END = "</body>"
+BODY_START = re.compile(r"<body[^>]*>", re.IGNORECASE)
+# why: "<head" alone would also match the "<header" of the masthead
+HEAD_START = re.compile(r"<head(\s[^>]*)?>", re.IGNORECASE)
+MASTHEAD_MARK = "masthead"
+VIEWPORT_MARK = re.compile(r"<meta[^>]+name=[\"']?viewport", re.IGNORECASE)
+VIEWPORT = "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+# why: hand-written pages under runs/ carry no stylesheet of ours, so the header
+# they get at serve time has to bring its own layout.
+MASTHEAD_STYLE = (
+    "<style>.masthead{display:flex;align-items:center;gap:.9rem;padding-bottom:1rem;"
+    "margin-bottom:1.4rem;border-bottom:1px solid #d5dbe3}.masthead .mark{display:flex}"
+    ".masthead p{margin:0}.masthead .team{font-size:1.05rem;font-weight:650}"
+    ".masthead .event{font-size:.78rem;color:#5c6470}</style>"
+)
 
 WIDGET_STYLE = """
 .shc-btn { font: 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -106,7 +123,42 @@ WIDGET_STYLE = """
 .shc-editor .shc-save { background: CanvasText; color: Canvas; }
 .shc-history { font-size: 12px; opacity: .8; margin: 2px 0 6px; }
 .shc-history summary { cursor: pointer; }
-@media print { .shc-btn, .shc-panel, .shc-row, .shc-pin-layer { display: none !important; } }
+.shn-root { font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  text-align: left; }
+.shn-root * { box-sizing: border-box; }
+.shn-burger { position: fixed; top: 10px; left: 10px; z-index: 9997; width: 40px; height: 40px;
+  margin: 0; padding: 0; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; border-radius: 10px; background: Canvas; color: CanvasText;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+.shn-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10000;
+  background: rgba(0,0,0,.42); opacity: 0; visibility: hidden;
+  transition: opacity .2s ease, visibility 0s linear .2s; }
+.shn-drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 10001; margin: 0;
+  width: min(19rem, 86vw); overflow-y: auto; padding: 12px 12px 24px; display: block;
+  background: Canvas; color: CanvasText; box-shadow: 6px 0 24px rgba(0,0,0,.2);
+  transform: translateX(-100%); visibility: hidden;
+  transition: transform .2s ease, visibility 0s linear .2s; }
+.shn-open .shn-backdrop { opacity: 1; visibility: visible; transition: opacity .2s ease; }
+.shn-open .shn-drawer { transform: none; visibility: visible; transition: transform .2s ease; }
+.shn-head { display: flex; align-items: center; justify-content: space-between;
+  font-weight: 650; padding: 0 4px 8px 10px; }
+.shn-close { font-size: 22px; line-height: 1; border: 0; background: none; color: inherit;
+  cursor: pointer; padding: 6px 10px; border-radius: 8px; }
+.shn-group { margin: 14px 0 2px; padding: 0 10px; font-size: 11px; font-weight: 620;
+  text-transform: uppercase; letter-spacing: .07em; opacity: .6; }
+.shn-drawer a { display: block; padding: 9px 10px; border-radius: 8px; color: inherit;
+  text-decoration: none; overflow-wrap: anywhere; }
+.shn-drawer a:hover, .shn-drawer a:focus-visible, .shn-close:hover {
+  background: color-mix(in srgb, CanvasText 9%, transparent); }
+.shn-drawer a[aria-current] { font-weight: 650;
+  background: color-mix(in srgb, CanvasText 13%, transparent); }
+.shc-pinning .shn-root, .shc-pinning .shn-root * { cursor: pointer !important; }
+@media (prefers-reduced-motion: reduce) {
+  .shn-backdrop, .shn-drawer, .shn-open .shn-backdrop, .shn-open .shn-drawer {
+    transition: none; } }
+@media print { .shc-btn, .shc-panel, .shc-row, .shc-pin-layer, .shn-root {
+  display: none !important; } }
 """
 
 WIDGET_SCRIPT = r"""
@@ -558,7 +610,9 @@ WIDGET_SCRIPT = r"""
     var next = all[all.indexOf(heading) + 1];
     var range = document.createRange();
     range.setStartBefore(heading);
-    if (next) range.setEndBefore(next); else range.setEndBefore(panel);
+    // the fixed menu sits at the end of the body and would stretch the last section's box
+    var tail = document.querySelector('.shn-root') || panel;
+    if (next) range.setEndBefore(next); else range.setEndBefore(tail);
     return range.getBoundingClientRect();
   }
   function tableRows(table) {
@@ -786,7 +840,43 @@ WIDGET_SCRIPT = r"""
     head.parentNode.insertBefore(link, head);
     link.appendChild(head);
   }
+  // ---- navigation drawer: the server renders the links, the script only opens and closes it
+  function clearOfBurger(burger) {
+    // why: pages differ in width and top spacing; content moves down only where the button
+    // would otherwise sit on it
+    var body = document.body;
+    body.style.paddingTop = '';
+    var style = getComputedStyle(body);
+    var box = body.getBoundingClientRect();
+    var button = burger.getBoundingClientRect();
+    var gap = button.top;
+    if (box.left + parseFloat(style.paddingLeft) >= button.right + gap) return;
+    var top = box.top + window.scrollY + parseFloat(style.paddingTop);
+    var missing = button.bottom + gap - top;
+    if (missing > 0) body.style.paddingTop = (parseFloat(style.paddingTop) + missing) + 'px';
+  }
+  function wireDrawer() {
+    var root = document.querySelector('.shn-root');
+    if (!root) return;
+    var burger = root.querySelector('.shn-burger');
+    var drawer = root.querySelector('.shn-drawer');
+    function isShown() { return root.classList.contains('shn-open'); }
+    function setShown(on) {
+      root.classList.toggle('shn-open', on);
+      burger.setAttribute('aria-expanded', String(on));
+      (on ? drawer.querySelector('a[aria-current]') || drawer.querySelector('a') : burger).focus();
+    }
+    function hide() { if (isShown()) setShown(false); }
+    burger.addEventListener('click', function () { setShown(!isShown()); });
+    root.querySelector('.shn-backdrop').addEventListener('click', hide);
+    root.querySelector('.shn-close').addEventListener('click', hide);
+    drawer.addEventListener('click', function (event) { if (event.target.closest('a')) hide(); });
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape') hide(); });
+    clearOfBurger(burger);
+    window.addEventListener('resize', function () { clearOfBurger(burger); });
+  }
   function start() {
+    wireDrawer();
     linkMasthead();
     wireStatusButtons();
     wireEditButtons();
@@ -810,13 +900,19 @@ def _script_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace("&", "\\u0026")
 
 
-def widget_markup(page: str, run: str | None = None, anchors: bool = True) -> str:
-    """The style and script elements for one page.
+def widget_markup(
+    page: str,
+    run: str | None = None,
+    anchors: bool = True,
+    open_comments: int | None = None,
+) -> str:
+    """The style, the navigation drawer and the script elements for one page.
 
     Args:
         page: stable key the page's comments are stored under.
         run: the run this page shows, when it is a run page.
         anchors: False to skip comment buttons and keep only the status toggles.
+        open_comments: number shown next to the drawer's comments link; None leaves it out.
     """
     settings = {
         "page": page,
@@ -828,25 +924,58 @@ def widget_markup(page: str, run: str | None = None, anchors: bool = True) -> st
     }
     return (
         f"<style>{WIDGET_STYLE}</style>"
+        f"{drawer_markup(page, open_comments)}"
         f"<script>window.SHARE_PAGE = {_script_json(settings)};</script>"
         f"<script>{WIDGET_SCRIPT}</script>"
     )
 
 
-def inject_widget(document: str, page: str, run: str | None = None, anchors: bool = True) -> str:
-    """Add the comment widget to an HTML document without changing the rest.
+def _with_masthead(document: str) -> str:
+    """Give a page the team header when it has none, so the logo leads home everywhere."""
+    if MASTHEAD_MARK in document:
+        return document
+    body = BODY_START.search(document)
+    if body is None:
+        return document
+    header = f"{MASTHEAD_STYLE}<div data-nocomment>{masthead()}</div>"
+    return document[: body.end()] + header + document[body.end() :]
+
+
+def _with_viewport(document: str) -> str:
+    """Give a page a viewport when it declares none.
+
+    Without one a phone lays the page out about 980 px wide and shrinks it, so the
+    text and the menu button come out too small to read or tap.
+    """
+    head = HEAD_START.search(document)
+    if head is None or VIEWPORT_MARK.search(document):
+        return document
+    return document[: head.end()] + VIEWPORT + document[head.end() :]
+
+
+def inject_widget(
+    document: str,
+    page: str,
+    run: str | None = None,
+    anchors: bool = True,
+    open_comments: int | None = None,
+) -> str:
+    """Add the comment widget and the navigation drawer to an HTML document.
 
     Args:
         document: the page as stored or rendered.
-        page: stable key the page's comments are stored under.
+        page: stable key the page's comments are stored under; empty for a page
+            that takes no comments and only needs the navigation.
         run: the run this page shows, when it is a run page.
         anchors: False to skip comment buttons and keep only the status toggles.
+        open_comments: number shown next to the drawer's comments link; None leaves it out.
 
     Returns:
         The document with the widget before its last ``</body>``, or appended
         when the document has no body end tag.
     """
-    markup = widget_markup(page, run, anchors)
+    markup = widget_markup(page, run, anchors, open_comments)
+    document = _with_viewport(_with_masthead(document))
     position = document.lower().rfind(BODY_END)
     if position < 0:
         return document + markup

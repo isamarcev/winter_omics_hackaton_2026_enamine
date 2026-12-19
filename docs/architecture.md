@@ -56,7 +56,8 @@ YAML -> Config -> load_profiles -> aggregate_to_wells -> QC -> workflow -> RunDi
 | `share/discovery.py` | напрями (`DIRECTIONS`), запуски, стабільні ключі сторінок | розмітки |
 | `share/files.py` | єдине місце, де шлях із URL перетворюється на файл під `runs/` | читання поза `runs/`, `_archive`, `_share`, dot-файлів |
 | `share/comments.py`, `share/tasks.py` | журнали подій (`runs/_share/*.jsonl`) і їх згортка в поточний стан | переписування вже записаного |
-| `share/pages.py`, `share/listing.py`, `share/task_page.py`, `share/widget.py` | сторінки дашборда і віджет коментарів, який додається у звіти під час віддачі | змін у файлах звітів на диску |
+| `share/pages.py`, `share/listing.py`, `share/task_page.py`, `share/widget.py` | сторінки дашборда і віджет коментарів із бічним меню, який додається у звіти під час віддачі | змін у файлах звітів на диску |
+| `share/navigation.py` | єдиний список посилань дашборда: верхній рядок на сторінках застосунку і бічне меню (бургер) на всіх сторінках за входом | розмітки сторінок і коментарів |
 | `share/approved.py`, `share/markdown.py` | розділ «Затверджений варіант»: стан знімка проти поточних `latest`, безпечний показ README | затвердження з браузера |
 | `submission/snapshot.py`, `submission/readme.py` | збирання `submission/` копіюванням, маніфест із sha256, README з чисел знімка | інтерпретації результатів |
 | `share/checks.py` | `make checks`: один прогін lint і тестів → `runs/_share/checks.json` | запуску за запитом із браузера |
