@@ -129,3 +129,22 @@ def test_a_well_in_a_foreign_format_is_left_alone(tmp_path):
     )
     schema = SchemaConfig(prefixes=["Nuclei "], targets=[])
     assert load_profiles(profiles, schema).frame.well_id.tolist() == ["AA01"]
+
+
+def test_wells_outside_the_plate_map_are_dropped_only_on_request(tmp_path):
+    profiles = tmp_path / "profiles.csv"
+    pd.DataFrame({"Well": ["C2", "C3"], "Nuclei Area wv1": [1.0, 2.0]}).to_csv(
+        profiles, index=False
+    )
+    plate_map = tmp_path / "map.csv"
+    pd.DataFrame({"well_id": ["C02"], "compound_id": ["Piperine"]}).to_csv(plate_map, index=False)
+    options = {
+        "mapping": {"Well": "well_id"},
+        "sample_id_from": ["well_id"],
+        "plate_map": str(plate_map),
+        **ENAMINE_SCHEMA,
+    }
+    with pytest.raises(Exception, match="no plate-map row"):
+        load_profiles(profiles, SchemaConfig(**options))
+    frame = load_profiles(profiles, SchemaConfig(**options, drop_unmapped=True)).frame
+    assert frame.well_id.tolist() == ["C02"]

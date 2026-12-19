@@ -131,8 +131,12 @@ def _join_plate_map(frame: pd.DataFrame, schema: SchemaConfig) -> pd.DataFrame:
     if conflicting:
         raise DataContractError(f"Plate map would overwrite columns: {sorted(conflicting)}")
     merged = frame.merge(labels, on=keys, how="left", validate="many_to_one", indicator=True)
-    if merged.pop("_merge").ne("both").any():
+    unmatched = merged.pop("_merge").ne("both")
+    if unmatched.any() and not schema.drop_unmapped:
         raise DataContractError("Some observations have no plate-map row")
+    if unmatched.any():
+        logger.info("dropped %d observations absent from the plate map", int(unmatched.sum()))
+        merged = merged.loc[~unmatched].reset_index(drop=True)
     return merged
 
 

@@ -65,6 +65,8 @@ class SchemaConfig:
     targets: list[str] = field(default_factory=lambda: ["moa"])
     plate_map: str | None = None
     join_keys: list[str] = field(default_factory=list)
+    # why: the organizers' bonus file holds 85 wells, of which 20 are the data set.
+    drop_unmapped: bool = False
 
     def __post_init__(self) -> None:
         if self.plate_map and not self.join_keys:
