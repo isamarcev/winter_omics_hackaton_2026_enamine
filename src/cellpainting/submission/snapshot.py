@@ -32,6 +32,10 @@ WARMUP_SOURCE_TABLE = "warmup_metrics.csv"
 #: Run metadata worth keeping; the parquet and joblib files next to them are internal.
 META_FILES = ("metrics.json", "config.json", "provenance.json")
 HASH_CHUNK_BYTES = 1 << 20
+#: The one-off studies: a plain folder under the runs root, not a pipeline run.
+RESEARCH_FOLDER = "research"
+RESEARCH_PATTERNS = ("*.csv", "*.png", "*.html")
+RESEARCH_COMMAND = "make research"
 #: Column of ``warmup_metrics.csv`` and its header in the table the organizers ask for.
 WARMUP_COLUMNS = {
     "condition_id": "condition",
@@ -174,6 +178,34 @@ def _copy_part(run: Path, target: Path, with_figures: bool) -> list[Path]:
     return written
 
 
+def _copy_research(runs_root: Path, target: Path) -> list[Path]:
+    """Copy the tables, figures and pages of the one-off studies; return what was written.
+
+    The scripts and the notes they read stay where they are; a missing or empty folder
+    copies nothing and is not an error, because the studies are not part of the assignment.
+    """
+    source = runs_root / RESEARCH_FOLDER
+    found = sorted(
+        {path for pattern in RESEARCH_PATTERNS for path in source.glob(pattern) if path.is_file()}
+    )
+    if not found:
+        logger.warning("no study outputs in %s; the snapshot is built without them", source)
+        return []
+    target.mkdir(parents=True, exist_ok=True)
+    return [Path(shutil.copyfile(path, target / path.name)) for path in found]
+
+
+def _research_entry(written: list[Path], root: Path) -> dict[str, Any] | None:
+    """What the manifest says about the studies, or None when there were none to copy."""
+    if not written:
+        return None
+    return {
+        "source": RESEARCH_FOLDER,
+        "command": RESEARCH_COMMAND,
+        "files": _file_entries(written, root),
+    }
+
+
 def write_warmup_table(metrics_table: Path, destination: Path) -> Path:
     """Write the per-condition warm-up table under clear headers, numbers untouched.
 
@@ -233,6 +265,7 @@ def _fill(
     runs: dict[str, tuple[Part, Path]],
     by: str | None,
     code: tuple[str | None, bool],
+    runs_root: Path,
 ) -> None:
     """Write the whole snapshot into an empty directory."""
     # why: imported here because the README is rendered from the manifest this module builds
@@ -253,6 +286,8 @@ def _fill(
         "commit": commit,
         "uncommitted_changes": dirty,
         "parts": parts,
+        # why: kept apart from the parts, which the dashboard reads as pipeline runs
+        "research": _research_entry(_copy_research(runs_root, staging / RESEARCH_FOLDER), staging),
     }
     readme = staging / README_NAME
     readme.write_text(render_readme(manifest, staging), encoding="utf-8")
@@ -294,7 +329,7 @@ def build_submission(
     code = git_state()
     staging.mkdir()
     try:
-        _fill(staging, runs, by, code)
+        _fill(staging, runs, by, code, root)
         if target.exists():
             target.rename(retired)
         staging.rename(target)

@@ -12,6 +12,7 @@ from conftest import PASSWORD, get, make_run, post
 
 from cellpainting.share.approved import STALE_NOTE, read_approved
 from cellpainting.share.markdown import render_markdown
+from cellpainting.submission.readme import REPRODUCE
 from cellpainting.submission.snapshot import (
     SubmissionError,
     build_submission,
@@ -136,6 +137,66 @@ def test_the_readme_is_built_from_the_copied_numbers(snapshot, runs_root):
     metrics.write_text(json.dumps({"conditions": 13, "features_kept": 55}))
     build_submission(runs_root, snapshot)
     assert "лишилось ознак: **55**" in (snapshot / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_reproduce_block_follows_the_order_of_make_reproduce():
+    makefile = (Path(__file__).parents[3] / "Makefile").read_text(encoding="utf-8")
+    recipe = makefile.split("\nreproduce:", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
+    commands = [line.strip().removeprefix("$(UV) run ") for line in recipe]
+    assert len(commands) == 6 and all(line.startswith("cellpainting ") for line in commands)
+    positions = [REPRODUCE.index(command) for command in commands]
+    assert positions == sorted(positions)
+    reference = REPRODUCE.index("cellpainting run --config configs/lincs.yaml")
+    assert REPRODUCE.index("make lincs") < reference
+    assert reference < REPRODUCE.index("cellpainting run --config configs/enamine_bonus.yaml")
+    assert reference < REPRODUCE.index("make research") < REPRODUCE.index("make submission")
+
+
+def add_research(root: Path) -> None:
+    """Outputs of the one-off studies, next to things the snapshot must leave behind."""
+    folder = root / "research"
+    (folder / "notes").mkdir(parents=True)
+    (folder / "study.csv").write_text("condition,value\nDMSO,1\n")
+    (folder / "study.png").write_bytes(b"\x89PNG fake")
+    (folder / "study.html").write_text("<html><body><h1>Дослідження</h1></body></html>")
+    (folder / "old_script.py").write_text("raise SystemExit")
+    (folder / "notes" / "study.txt").write_text("[[summary]]\n<p>висновок</p>\n")
+
+
+def test_the_studies_are_copied_listed_and_hashed(runs_root, tmp_path):
+    add_real_runs(runs_root)
+    add_research(runs_root)
+    built = build_submission(runs_root, tmp_path / "submission")
+    files = files_of(built)
+    copied = {"research/study.csv", "research/study.png", "research/study.html"}
+    assert {name for name in files if name.startswith("research/")} == copied
+    manifest = read_manifest(built)
+    assert list(manifest["parts"]) == ["warmup", "main", "bonus", "bonus/reference"]
+    assert manifest["research"]["command"] == "make research"
+    entries = manifest["research"]["files"]
+    assert {entry["path"] for entry in entries} == copied
+    for entry in entries:
+        assert entry["sha256"] == sha256_of(built / entry["path"])
+    readme = (built / "README.md").read_text(encoding="utf-8")
+    assert "## Окремі дослідження" in readme and "[study.html](research/study.html)" in readme
+    assert "[study.csv](research/study.csv)" in readme
+    assert "[study.png](research/study.png)" in readme
+    assert "висновок" not in readme and "пропущено" not in readme
+    assert [part.folder for part in read_approved(built, runs_root).parts] == list(
+        manifest["parts"]
+    )
+
+
+def test_the_snapshot_builds_without_the_studies_and_says_so(snapshot, runs_root):
+    assert read_manifest(snapshot)["research"] is None
+    assert not (snapshot / "research").exists()
+    readme = (snapshot / "README.md").read_text(encoding="utf-8")
+    assert "## Окремі дослідження" in readme and "цю частину пропущено" in readme
+    assert "make research" in readme
+    (runs_root / "research").mkdir()
+    (runs_root / "research" / "only_script.py").write_text("raise SystemExit")
+    build_submission(runs_root, snapshot)
+    assert read_manifest(snapshot)["research"] is None and not (snapshot / "research").exists()
 
 
 def test_a_missing_run_is_a_clear_error_and_changes_nothing(runs_root, tmp_path):

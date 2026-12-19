@@ -69,17 +69,27 @@ GUIDE: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         ("Рисунки", ("figures/*.png",)),
     ),
 }
+#: The same order as ``make reproduce``: the bonus reads the directions the reference leaves.
 REPRODUCE = """```sh
 uv sync --locked
 # файли організаторів покласти в data/main-task/ і data/bonus-task/
+make lincs                                                     # завантажити референс LINCS
 uv run cellpainting platemap --config configs/enamine.yaml --plate main
 uv run cellpainting platemap --config configs/enamine_bonus.yaml --plate bonus
 uv run cellpainting run --config configs/enamine.yaml          # warm-up
+uv run cellpainting run --config configs/lincs.yaml            # референс LINCS, до бонусу
 uv run cellpainting run --config configs/enamine_compare.yaml  # основне завдання
 uv run cellpainting run --config configs/enamine_bonus.yaml    # бонус
-make reference                                                 # бонус: референс LINCS
+make research                                                  # окремі дослідження
 make submission                                                # зібрати цю теку заново
-```"""
+```
+
+Без `make`: команди завантаження LINCS — у README репозиторію."""
+RESEARCH_GROUPS = (("Сторінки", ".html"), ("Таблиці", ".csv"), ("Рисунки", ".png"))
+RESEARCH_MISSING = (
+    "На момент збирання знімка теки `runs/research/` не було, тому цю частину пропущено. "
+    "Щоб вона з'явилась: `make research`, потім `make submission`.\n"
+)
 INTRO = """Ця тека — заморожена копія результатів трьох завдань: таблиці (CSV), рисунки (PNG),
 метрики й конфігурація кожного запуску. Вона зібрана командою `make submission`
 і не змінюється від наступних запусків пайплайна. Тут лише числа і вказівники на
@@ -170,6 +180,25 @@ def _task_section(root: Path, manifest: dict[str, Any], folder: str) -> str:
     return heading + (f"\n{_guide(root, folder)}\n" if folder in GUIDE else "")
 
 
+def _research_section(manifest: dict[str, Any]) -> str:
+    """The one-off studies copied into the snapshot, grouped by kind of file."""
+    research = manifest.get("research")
+    if not research:
+        return RESEARCH_MISSING
+    names = [entry["path"] for entry in research["files"]]
+    lines = [
+        f"Код — у теці `research/` репозиторію, запуск — `{research['command']}` після основних "
+        "завдань. Сторінка пояснює одне дослідження; таблиці й рисунки поруч — її числа. "
+        "Посилання всередині сторінок, що починаються з `/files/`, ведуть на дашборд команди.",
+        "",
+    ]
+    for label, suffix in RESEARCH_GROUPS:
+        links = ", ".join(f"[{Path(name).name}]({name})" for name in names if name.endswith(suffix))
+        if links:
+            lines.append(f"- **{label}:** {links}")
+    return "\n".join(lines) + "\n"
+
+
 def render_readme(manifest: dict[str, Any], root: Path) -> str:
     """Render the README for a snapshot that is already on disk.
 
@@ -212,6 +241,9 @@ def render_readme(manifest: dict[str, Any], root: Path) -> str:
 (з якими параметрами рахувалось) і `provenance.json` (вхідні файли та версії пакетів).
 
 {tasks}
+## Окремі дослідження — `research/`
+
+{_research_section(manifest)}
 ## Обмеження
 
 {limits}
