@@ -3,7 +3,7 @@
 #   uv run cellpainting run --config configs/enamine_compare.yaml
 task: compare
 source: enamine-4t1
-input: data/data_from_enamin/CP_4T1summary_by_well_raw_data_main_task.csv
+input: data/main-task/CP_4T1summary_by_well_raw_data_main_task.csv
 output: runs
 seed: 42
 
