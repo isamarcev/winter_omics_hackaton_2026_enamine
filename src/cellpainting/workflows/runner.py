@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 
 from cellpainting.config import Config
+from cellpainting.contracts import QCReport
 from cellpainting.data.adapters import dataset_manifest
 from cellpainting.data.mapping import load_profiles
 from cellpainting.preprocessing.aggregate import aggregate_to_wells, consensus_profiles
@@ -19,7 +20,7 @@ from cellpainting.reporting.html import build_html_report
 from cellpainting.reporting.index import write_index
 from cellpainting.reporting.plots import write_figures
 from cellpainting.reporting.report import build_report
-from cellpainting.workflows.base import WorkflowContext, get_workflow
+from cellpainting.workflows.base import WorkflowContext, WorkflowResult, get_workflow
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ def execute(config: Config, model_path: str | None = None) -> Path:
     raw = load_profiles(config.input_paths, config.schema)
     table = aggregate_to_wells(raw, config.preprocessing.aggregation, config.preprocessing.backend)
 
-    run = RunDir.create(config.output_path, config.task)
+    run = RunDir.create(config.output_path, config.task, config.source)
     run.json("config", config.to_dict())
     if config.manifest:
         run.json("dataset-manifest", dataset_manifest(config.input_path, config.manifest))
@@ -61,20 +62,40 @@ def execute(config: Config, model_path: str | None = None) -> Path:
             digest_sidecars({**result.sidecars, "plate_map": config.schema.plate_map}),
         ),
     )
-    summary = result.preprocessor.summary()
-    run.text("report.md", build_report(config, qc, result.metrics, summary, result.notes))
-    run.text(
-        "report.html",
-        build_html_report(
-            config, qc, result.metrics, summary, result.notes, figures, run.path.name, run.elapsed
-        ),
-    )
+    _write_reports(config, qc, result, figures, run)
+    run.mark_latest()
     write_index(config.output_path)
     logger.info("finished %s in %.1fs: %s", config.task, run.elapsed, run.path)
     return run.path
 
 
-def _write_outputs(context: WorkflowContext, result) -> list[Path]:
+def _write_reports(
+    config: Config, qc: QCReport, result: WorkflowResult, figures: list[Path], run: RunDir
+) -> None:
+    """The two human-readable summaries at the top of the run directory."""
+    summary = result.preprocessor.summary()
+    # why: listed once every other artifact exists, so the reports link to all of them
+    artifacts = run.listing()
+    run.text(
+        "report.md", build_report(config, qc, result.metrics, summary, result.notes, artifacts)
+    )
+    run.text(
+        "report.html",
+        build_html_report(
+            config,
+            qc,
+            result.metrics,
+            summary,
+            result.notes,
+            figures,
+            run.name,
+            run.elapsed,
+            artifacts,
+        ),
+    )
+
+
+def _write_outputs(context: WorkflowContext, result: WorkflowResult) -> list[Path]:
     """Artifacts every workflow produces: profiles, feature list, figures."""
     run, table = context.run, context.table
     run.table("processed", table.metadata.join(result.processed))

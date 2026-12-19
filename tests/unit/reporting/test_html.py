@@ -9,7 +9,7 @@ from cellpainting.contracts import QCReport
 from cellpainting.reporting.html import build_html_report
 
 
-def report(metrics: dict, figures=()) -> str:
+def report(metrics: dict, figures=(), artifacts=None) -> str:
     """Render a report with a minimal but realistic QC payload."""
     qc = QCReport(
         summary={"rows": 10, "features": 4, "level": "well"},
@@ -25,8 +25,9 @@ def report(metrics: dict, figures=()) -> str:
         preprocessing={"kept": 3, "dropped": {"correlated": 1}},
         notes="A note for the team.",
         figures=list(figures),
-        run_name="20261216-120000-preprocess",
+        run_name="synthetic/preprocess/20261216-120000",
         elapsed=1.5,
+        artifacts=artifacts,
     )
 
 
@@ -49,6 +50,22 @@ def test_figures_are_embedded_so_the_file_travels_alone(tmp_path):
     html = report({"score": 1.0}, figures=[figure])
     assert "data:image/png;base64," in html
     assert "<figcaption>pca</figcaption>" in html
+
+
+def test_a_hyphenated_figure_name_reads_as_words_in_the_caption(tmp_path):
+    figure = tmp_path / "dose-response.png"
+    figure.write_bytes(b"\x89PNG\r\n\x1a\n fake")
+    assert "<figcaption>dose response</figcaption>" in report({"score": 1.0}, figures=[figure])
+
+
+def test_the_files_of_the_run_are_linked_relative_to_the_report():
+    html = report(
+        {"score": 1.0},
+        artifacts={"tables": ["tables/dose-response.csv"], "figures": [], "meta": ["meta/qc.json"]},
+    )
+    assert "href='tables/dose-response.csv'" in html
+    assert "href='meta/qc.json'" in html
+    assert "figures/" not in html
 
 
 def test_text_from_the_data_cannot_inject_markup():

@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from cellpainting.config import Config
 from cellpainting.contracts import QCReport
@@ -120,6 +121,7 @@ def build_html_report(
     figures: Sequence[Path],
     run_name: str,
     elapsed: float,
+    artifacts: Mapping[str, Sequence[str]] | None = None,
 ) -> str:
     """Render one run as a single HTML document.
 
@@ -130,8 +132,10 @@ def build_html_report(
         preprocessing: the fitted preprocessor's summary.
         notes: the workflow's plain-language note.
         figures: PNG files to embed, in display order.
-        run_name: the run directory's name, used as the title.
+        run_name: how the run is referred to, used as the title.
         elapsed: runtime in seconds.
+        artifacts: files of this run per subfolder, relative to the run
+            directory; linked from the report when given.
     """
     sections = [
         _header(config, run_name, elapsed),
@@ -141,6 +145,7 @@ def build_html_report(
         _section("Якість даних", _quality(qc)),
         _section("Передобробка", _preprocessing(preprocessing)),
         _section("Фігури", _figures(figures)),
+        _section("Файли запуску", _files(artifacts or {})),
         _section("Конфігурація", _details("Повний конфіг", config.to_dict())),
     ]
     return page(run_name, "".join(sections))
@@ -243,10 +248,28 @@ def _figures(figures: Sequence[Path]) -> str:
         if not path.is_file():
             continue
         encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-        caption = html.escape(path.stem)
+        # why: figure files are hyphenated on disk; a caption reads better with spaces
+        caption = html.escape(path.stem.replace("-", " "))
         blocks.append(
             f"<figure><img alt='{caption}' src='data:image/png;base64,{encoded}'>"
             f"<figcaption>{caption}</figcaption></figure>"
+        )
+    return "".join(blocks)
+
+
+def _files(artifacts: Mapping[str, Sequence[str]]) -> str:
+    """Relative links to everything next to this report, one block per subfolder."""
+    blocks = []
+    for folder, files in artifacts.items():
+        if not files:
+            continue
+        links = "".join(
+            f"<li><a href='{html.escape(quote(path))}'>{html.escape(path.split('/')[-1])}</a></li>"
+            for path in files
+        )
+        blocks.append(
+            f"<details><summary>{html.escape(folder)}/ ({len(files)})</summary>"
+            f"<ul>{links}</ul></details>"
         )
     return "".join(blocks)
 

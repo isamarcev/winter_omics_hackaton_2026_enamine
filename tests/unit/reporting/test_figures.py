@@ -31,13 +31,13 @@ def profiles() -> pd.DataFrame:
 @pytest.fixture
 def run(tmp_path) -> RunDir:
     """A throwaway run directory."""
-    return RunDir.create(tmp_path, "test")
+    return RunDir.create(tmp_path, "test", "fixture")
 
 
 def test_profile_heatmap_is_written(profiles, run):
     written = profile_heatmap(profiles, GROUPS, run, "fixture")
     assert len(written) == 1
-    assert written[0].name == "morphological profiles.png"
+    assert written[0].name == "morphological-profiles.png"
     assert written[0].stat().st_size > 0
 
 
@@ -55,7 +55,7 @@ def test_channel_heatmap_is_written(run):
     effects = pd.DataFrame({"Mito": [0.2, 3.0], "DNA": [0.1, 5.0]}, index=["DMSO", "X EC90"])
     written = channel_heatmap(effects, run, "fixture")
     assert len(written) == 1
-    assert written[0].name == "channel effect.png"
+    assert written[0].name == "channel-effect.png"
 
 
 def test_dose_response_is_written(run):
@@ -67,7 +67,7 @@ def test_dose_response_is_written(run):
         "fixture",
     )
     assert len(written) == 1
-    assert written[0].name == "dose response.png"
+    assert written[0].name == "dose-response.png"
 
 
 def test_misaligned_dose_input_is_refused(run):
@@ -85,7 +85,7 @@ def test_clustered_similarity_is_written_for_each_metric(run):
         columns=names,
     )
     assert (
-        similarity_clustermap(matrix, run, "fixture")[0].name == "similarity pearson clustered.png"
+        similarity_clustermap(matrix, run, "fixture")[0].name == "similarity-pearson-clustered.png"
     )
     assert similarity_clustermap(1 - matrix, run, "fixture", "euclidean")[0].stat().st_size > 0
     assert similarity_clustermap(matrix.iloc[:2, :2], run, "fixture") == []
@@ -97,7 +97,7 @@ def test_embedding_figure_marks_compound_and_dose(run):
     compounds = pd.Series(["DMSO", "X", "X", "Y"])
     doses = pd.Series(["control", "EC20", "EC90", "EC50"])
     written = embedding_figure(coordinates, compounds, doses, run, "fixture", "wells pca")
-    assert written[0].name == "wells pca.png"
+    assert written[0].name == "wells-pca.png"
     with pytest.raises(EvaluationError):
         embedding_figure(coordinates, compounds.iloc[:2], doses, run, "fixture", "wells pca")
 

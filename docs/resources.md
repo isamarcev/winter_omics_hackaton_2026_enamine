@@ -22,7 +22,7 @@
 make reference
 ```
 
-Пише в `runs/<запуск>-moa_reference/`:
+Пише в `runs/lincs-cpg0004-a549/moa_reference/<час>/tables/` (останній запуск — `…/moa_reference/latest/`):
 
 | Файл | Що в ньому |
 |---|---|

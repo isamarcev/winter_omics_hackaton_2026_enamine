@@ -157,11 +157,11 @@ def test_the_workflow_writes_the_four_tables(tmp_path):
         }
     )
     run = execute(config)
-    matrix = pd.read_csv(run / "moa-reference-matrix.csv").set_index("class_id")
+    matrix = pd.read_csv(run / "tables" / "moa-reference-matrix.csv").set_index("class_id")
     assert matrix.loc["A", "nuclear_area"] == "up 100%"
-    checked = pd.read_csv(run / "moa-reference-vs-expectations.csv")
+    checked = pd.read_csv(run / "tables" / "moa-reference-vs-expectations.csv")
     assert set(checked.verdict) <= {"agrees", "conflicts", "not seen", "not covered"}
-    assert (run / "moa-reference-directions.csv").is_file()
-    assert len(pd.read_csv(run / "moa-reference-compounds.csv")) == 20
-    processed = pd.read_parquet(run / "processed.parquet")
+    assert (run / "tables" / "moa-reference-directions.csv").is_file()
+    assert len(pd.read_csv(run / "tables" / "moa-reference-compounds.csv")) == 20
+    processed = pd.read_parquet(run / "meta" / "processed.parquet")
     assert np.allclose(processed.Nuclei_Area, frame.Nuclei_Area)
