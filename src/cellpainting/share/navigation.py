@@ -20,6 +20,8 @@ from cellpainting.share.discovery import (
 
 #: Hand-written list of the team's hypotheses and one-off studies, kept under runs/.
 HYPOTHESES_PAGE = "hypotheses/index.html"
+#: Hand-written cheat sheet on how the data were filtered and the methods chosen, under runs/.
+METHODOLOGY_PAGE = "methodology/index.html"
 DRAWER_ID = "shn-drawer"
 BURGER_ICON = (
     "<svg viewBox='0 0 20 20' width='20' height='20' aria-hidden='true'>"
@@ -55,6 +57,7 @@ def nav_groups(open_comments: int | None = None) -> tuple[NavGroup, ...]:
     materials = (
         NavLink(f"{FILES_PREFIX}{BIOLOGISTS_REPORT}", "Звіт для біологів"),
         NavLink(f"{FILES_PREFIX}{HYPOTHESES_PAGE}", "Гіпотези та дослідження"),
+        NavLink(f"{FILES_PREFIX}{METHODOLOGY_PAGE}", "Методологія аналізу"),
         NavLink(APPROVED_PATH, APPROVED_TITLE),
     )
     work = (NavLink("/tasks", "Завдання"), NavLink("/comments", f"Всі коментарі{count}"))
