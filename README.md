@@ -76,7 +76,7 @@ uv run cellpainting run --config configs/enamine_bonus.yaml      # бонус: �
 mkdir -p runs/research                                           # окремі дослідження
 for study in build effect_measure_choice piperine_vs_cmpd1 common_response structures \
     mentor_dose_by_dose visualization_choice bonus_validation report_checks \
-    mentor_bonus_nucleus separability_checks; do
+    mentor_bonus_nucleus separability_checks cmpd3_nucleus; do
   uv run python -m research.$study || break
 done
 uv run ruff check . && uv run pytest -q                          # перевірка коду
