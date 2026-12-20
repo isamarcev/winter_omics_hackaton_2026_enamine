@@ -2,6 +2,8 @@
 
 Winter Omics Hackathon, Київ, 19–20 грудня 2026. Челендж Enamine: вплив чотирьох сполук на клітини 4T1 за даними Cell Painting, плюс бонус — механізм дії невідомої сполуки X на MDA-MB-231.
 
+**Підсумок: 2 місце.** Хакатон завершено, репозиторій лишається як архів. Що ми робили, в якій послідовності, які гіпотези перевіряли і що з них вийшло — у [docs/journey.md](docs/journey.md).
+
 Завдання записане в [docs/challenge.md](docs/challenge.md), методи й обмеження — в [docs/methods.md](docs/methods.md). Дані організаторів і результати на них у репозиторій не входять (`data/`, `runs/` і `submission/` у `.gitignore`); нижче — як покласти дані на місце й отримати ті самі числа.
 
 ## Швидкий старт
@@ -40,7 +42,7 @@ shasum -a 256 data/main-task/*.csv data/bonus-task/*.csv data/external/lincs/*
 make reproduce
 ```
 
-**5. Звірка.** Тека `submission/` — затверджений знімок результатів, який передається разом із подачею; покласти її в корінь репозиторію. Якщо всі чотири команди нічого не друкують, результат відтворено:
+**5. Звірка.** Тека `submission/` — затверджений знімок результатів, який передавався разом із подачею (у репозиторії його немає); якщо він у вас є, покласти його в корінь репозиторію. Якщо всі чотири команди нічого не друкують, результат відтворено:
 
 ```sh
 diff runs/enamine-4t1/warmup/latest/meta/metrics.json submission/warmup/metrics.json
@@ -83,9 +85,13 @@ uv run ruff check . && uv run pytest -q                          # переві�
 uv run cellpainting submission --by "ім'я"                       # зібрати знімок заново
 ```
 
+## Стан після хакатону
+
+Робочу теку почищено: даних організаторів, референсу LINCS, запусків (`runs/`) і знімка подачі (`submission/`) більше немає, оточення теж. Підсумки з головними числами й рисунками — у [docs/journey.md](docs/journey.md). Код працює на синтетичній фікстурі одразу після `make setup` (`make warmup`, `make compare`, `make bonus`); кроки нижче відтворюють справжні результати, якщо є файли організаторів.
+
 ## Де результати
 
-`runs/<дані>/<задача>/latest/`: `report.html` (одна сторінка з рисунками), `tables/` (CSV), `figures/` (PNG), `meta/metrics.json` (числа), `meta/config.json` і `meta/provenance.json` (параметри, вхідні файли, версії пакетів). Таблиця warm-up, яку просять організатори, — `runs/enamine-4t1/warmup/latest/tables/warmup_metrics.csv`. Самі числа в репозиторії не наводяться: вони є в `submission/README.md`.
+`runs/<дані>/<задача>/latest/`: `report.html` (одна сторінка з рисунками), `tables/` (CSV), `figures/` (PNG), `meta/metrics.json` (числа), `meta/config.json` і `meta/provenance.json` (параметри, вхідні файли, версії пакетів). Таблиця warm-up, яку просять організатори, — `runs/enamine-4t1/warmup/latest/tables/warmup_metrics.csv`. Усі числа з путівником по файлах — у `submission/README.md`; головні з них, разом із ходом міркувань, — у [docs/journey.md](docs/journey.md).
 
 ## Межі відтворюваності
 
@@ -93,6 +99,7 @@ uv run cellpainting submission --by "ім'я"                       # зібра
 
 ## Документація
 
+- [docs/journey.md](docs/journey.md) — підсумок після хакатону: хронологія, гіпотези, висновки, уроки
 - [docs/usage.md](docs/usage.md) — подробиці відтворення, фікстура без даних організаторів, інші файли й джерела даних, окремі команди, виклик із Python
 - [docs/runbook.md](docs/runbook.md) — порядок дій від файлу до подачі, знімок `submission/`, що лежить у `runs/`, візуальний звіт, ролі
 - [docs/dashboard.md](docs/dashboard.md) — дашборд для команди: пароль, тунель, коментарі, завдання
