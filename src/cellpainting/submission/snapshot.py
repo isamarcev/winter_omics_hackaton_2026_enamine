@@ -21,6 +21,7 @@ from typing import Any
 from cellpainting.exceptions import CellPaintingError
 from cellpainting.reporting.artifacts import FIGURES_DIR, LATEST_LINK, META_DIR, TABLES_DIR
 from cellpainting.share.checks import git_state
+from cellpainting.submission.headline import copy_headline_tables, write_exclusion
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +280,9 @@ def _fill(
     table = write_warmup_table(
         warmup_run / TABLES_DIR / WARMUP_SOURCE_TABLE, staging / WARMUP_TABLE_NAME
     )
+    # why: copied from the snapshot's own folders, so the top-level files cannot differ from them
+    headline = copy_headline_tables(staging)
+    exclusion = write_exclusion(staging)
     commit, dirty = code
     manifest: dict[str, Any] = {
         "approved_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -291,7 +295,8 @@ def _fill(
     }
     readme = staging / README_NAME
     readme.write_text(render_readme(manifest, staging), encoding="utf-8")
-    manifest["files"] = _file_entries([table, readme], staging)
+    top_level = [table, readme, *headline, *([exclusion] if exclusion else [])]
+    manifest["files"] = _file_entries(top_level, staging)
     (staging / MANIFEST_NAME).write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )

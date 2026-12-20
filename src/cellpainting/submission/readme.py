@@ -13,6 +13,7 @@ from typing import Any
 
 from cellpainting.reporting.index import _flatten
 from cellpainting.share.discovery import HEADLINES
+from cellpainting.submission.headline import headline_files
 
 WARMUP_TABLE = "warmup_conditions.csv"
 OTHER_LABEL = "Решта таблиць (контроль якості, позиція на планшеті, ембедінги, статистика ознак)"
@@ -97,6 +98,13 @@ INTRO = """Ця тека — заморожена копія результат�
 
 Результати отримано на даних організаторів, тому тека не комітиться в публічний
 репозиторій (`/submission/` у `.gitignore`)."""
+ASKED_INTRO = """Організатори просять чотири речі: код із README, файл із профілями умов та
+обчисленими метриками (CSV), підсумкові візуалізації і 3–5 слайдів. Файли з результатами,
+які названо в завданні, лежать у корені цієї теки:"""
+ASKED_REST = """Усе інше в теках завдань — допоміжні таблиці й рисунки, на які ці файли спираються;
+путівник по них — нижче. Код — репозиторій, з якого зібрано знімок (коміт зазначено в розділі
+«Знімок»); як запустити — розділ «Як відтворити». Підсумкові візуалізації та слайди з
+висновками подаються окремо, у презентації."""
 LIMITS = (
     "Один планшет на кожну клітинну лінію: відтворюваність між планшетами не оцінюється.",
     "Репліки технічні (лунки одного планшета), а не незалежні експерименти.",
@@ -180,6 +188,19 @@ def _task_section(root: Path, manifest: dict[str, Any], folder: str) -> str:
     return heading + (f"\n{_guide(root, folder)}\n" if folder in GUIDE else "")
 
 
+def _asked_section(root: Path) -> str:
+    """What the assignment asks to hand in and where each item is."""
+    rows = [
+        f"| [`{WARMUP_TABLE}`]({WARMUP_TABLE}) | Warm-up: таблиця умов, яку просять організатори "
+        "| колонки перейменовано з `warmup/tables/warmup_metrics.csv` |"
+    ]
+    rows += [
+        f"| [`{name}`]({name}) | {what} | {origin} |" for name, what, origin in headline_files(root)
+    ]
+    table = "| Файл | Що в ньому | Звідки |\n|---|---|---|\n" + "\n".join(rows)
+    return f"{ASKED_INTRO}\n\n{table}\n\n{ASKED_REST}\n"
+
+
 def _research_section(manifest: dict[str, Any]) -> str:
     """The one-off studies copied into the snapshot, grouped by kind of file."""
     research = manifest.get("research")
@@ -222,6 +243,9 @@ def render_readme(manifest: dict[str, Any], root: Path) -> str:
 {_snapshot_section(manifest)}
 Повний перелік файлів із контрольними сумами — у `MANIFEST.json`.
 
+## Що подається
+
+{_asked_section(root)}
 ## Warm-up: таблиця, яку просять організатори
 
 [`{WARMUP_TABLE}`]({WARMUP_TABLE}) — {conditions} умов, по рядку на умову: середня кількість

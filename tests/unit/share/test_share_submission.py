@@ -125,6 +125,66 @@ def test_the_top_level_warmup_table_renames_columns_and_keeps_numbers(snapshot):
     assert rows[2][0] == "Cmpd 1 EC90" and len(rows) == 3
 
 
+def add_named_tables(root: Path) -> None:
+    """The tables of the fixture runs that the assignment names."""
+    warmup = root / "enamine-4t1" / "warmup" / "20261219-103000" / "tables"
+    (warmup / "condition_profiles.csv").write_text("condition_id,Nuclei Area wv1\nDMSO,0.1\n")
+    main = root / "enamine-4t1" / "compare" / "20261219-120000" / "tables"
+    (main / "effect-measures.csv").write_text("condition_id,effect_rms\nDMSO,0.25\n")
+    bonus = root / "enamine-mdamb231" / "moa" / "20261219-111500"
+    (bonus / "tables" / "moa-observations.csv").write_text(
+        "condition_id,observation,label,features,median_z,threshold,state\n"
+        "Cmpd X EC80,cell_area,Площа клітини,1,12.1,1.92,up\n"
+    )
+    (bonus / "tables" / "moa-ranking.csv").write_text(
+        "condition_id,class_id,class_label,supporting,contradicting,unavailable,"
+        "expectations,score,rank\n"
+        "Cmpd X EC80,D,Кінази,0.5,0.0,0,1,0.5,1\n"
+        "Cmpd X EC80,E,Синтез білка,0.0,1.0,0,1,-1.0,2\n"
+        "Cmpd X EC20,D,Кінази,0.0,0.5,0,1,-0.5,1\n"
+    )
+    (bonus / "tables" / "moa-evidence.csv").write_text(
+        "condition_id,class_id,class_label,observation,expected,observed,verdict,weight,note\n"
+        "Cmpd X EC80,D,Кінази,cell_area,up,up,supports,0.5,\n"
+        "Cmpd X EC80,E,Синтез білка,cell_area,down,up,contradicts,1.0,менша клітина\n"
+        "Cmpd X EC20,D,Кінази,cell_area,up,unchanged,contradicts,0.5,\n"
+    )
+    (bonus / "meta" / "metrics.json").write_text(json.dumps({"top_dose_condition": "Cmpd X EC80"}))
+
+
+def test_the_files_the_assignment_names_sit_at_the_top(runs_root, tmp_path):
+    add_real_runs(runs_root)
+    add_named_tables(runs_root)
+    built = build_submission(runs_root, tmp_path / "submission")
+    copies = {
+        "condition_profiles.csv": "warmup/tables/condition_profiles.csv",
+        "main_metrics.csv": "main/tables/effect-measures.csv",
+        "bonus_profile.csv": "bonus/tables/moa-observations.csv",
+    }
+    for name, source in copies.items():
+        assert (built / name).read_bytes() == (built / source).read_bytes()
+    text = (built / "bonus_exclusion.md").read_text(encoding="utf-8")
+    assert "## Cmpd X EC80 — найвища доза" in text and "## Cmpd X EC20\n" in text
+    assert "| 2 | E — Синтез білка | -1.0 | 0.0 | 1.0 | 0 |" in text
+    assert (
+        "- суперечить: **Площа клітини** — очікується «зменшення», спостерігається «зростання» "
+        "(вага 1.0); менша клітина" in text
+    )
+    listed = {entry["path"] for entry in read_manifest(built)["files"]}
+    assert listed == {"README.md", "warmup_conditions.csv", "bonus_exclusion.md", *copies}
+    readme = (built / "README.md").read_text(encoding="utf-8")
+    assert "## Що подається" in readme
+    for name in (*copies, "bonus_exclusion.md", "warmup_conditions.csv"):
+        assert f"[`{name}`]({name})" in readme
+
+
+def test_a_run_without_a_named_table_has_no_such_file_at_the_top(snapshot):
+    top = {path.name for path in snapshot.iterdir() if path.is_file()}
+    assert top == {"README.md", "MANIFEST.json", "warmup_conditions.csv"}
+    readme = (snapshot / "README.md").read_text(encoding="utf-8")
+    assert "## Що подається" in readme and "main_metrics.csv" not in readme
+
+
 def test_the_readme_is_built_from_the_copied_numbers(snapshot, runs_root):
     readme = (snapshot / "README.md").read_text(encoding="utf-8")
     assert "лишилось ознак: **107**" in readme and "13 умов" in readme
