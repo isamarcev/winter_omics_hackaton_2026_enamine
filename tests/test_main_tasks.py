@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -195,3 +196,11 @@ def test_the_bonus_ranks_every_class_and_admits_what_is_missing(tmp_path):
     declared = {item.id: item.threshold or book.threshold for item in book.observations}
     assert (observations.threshold == observations.observation.map(declared)).all()
     assert observations.threshold.nunique() > 1
+    # the headline scores are those of the strongest dose, not the sum over doses
+    metrics = json.loads((run / "meta" / "metrics.json").read_text())
+    ranking = pd.read_csv(run / "tables" / "moa-ranking.csv")
+    strongest = ranking[ranking.condition_id == "Cmpd X EC80"].set_index("class_id").score
+    assert metrics["top_dose_condition"] == "Cmpd X EC80"
+    assert metrics["top_dose_score"] == strongest.to_dict()
+    ordered = strongest.sort_values(ascending=False)
+    assert metrics["top_dose_margin"] == ordered.iloc[0] - ordered.iloc[1]

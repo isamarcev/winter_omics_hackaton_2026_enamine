@@ -16,6 +16,7 @@ import logging
 
 import pandas as pd
 
+from cellpainting.analysis.dose_response import DOSE_ORDER, sort_doses
 from cellpainting.bonus.derived import (
     DerivedSpec,
     derived_values,
@@ -77,7 +78,11 @@ def run(context: WorkflowContext) -> WorkflowResult:
 
     derived = _derived(context, treated)
     return WorkflowResult(
-        metrics={**_metrics(consensus, observations, counts, book), **derived["metrics"]},
+        metrics={
+            **_metrics(consensus, observations, counts, book),
+            **_top_dose_metrics(rankings, table, warmup.condition),
+            **derived["metrics"],
+        },
         processed=processed,
         preprocessor=preprocessor,
         notes=_notes(consensus, observations) + derived["notes"],
@@ -245,6 +250,31 @@ def _metrics(
         "measurable_observations": round(float(measurable), 3),
         "min_count_percent_of_control": float(counts.count_percent_of_control.min()),
         "score": consensus.set_index("class_id").score.to_dict(),
+    }
+
+
+def _top_dose_metrics(rankings: pd.DataFrame, table, condition: str) -> dict:
+    """Class scores of the one condition at the strongest dose, when there is exactly one.
+
+    The sum over doses counts "nothing changed" at an inactive dose against
+    every class that expects a change, so the strongest dose is the number to
+    read the conclusion from.
+    """
+    if not table.has("dose"):
+        return {}
+    doses = table.frame.drop_duplicates(condition).set_index(condition).dose
+    doses = doses[doses.index.isin(rankings.condition_id)]
+    known = [dose for dose in sort_doses(doses.tolist()) if dose in DOSE_ORDER]
+    top = doses.index[doses.eq(known[-1])] if known else []
+    if len(top) != 1:
+        return {}
+    scores = rankings[rankings.condition_id.eq(top[0])].set_index("class_id").score
+    ordered = scores.sort_values(ascending=False)
+    margin = float(ordered.iloc[0] - ordered.iloc[1]) if len(ordered) > 1 else 0.0
+    return {
+        "top_dose_condition": str(top[0]),
+        "top_dose_score": scores.to_dict(),
+        "top_dose_margin": margin,
     }
 
 

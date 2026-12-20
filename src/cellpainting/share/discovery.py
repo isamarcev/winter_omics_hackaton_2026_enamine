@@ -85,10 +85,13 @@ HEADLINES: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "moa": (
         # why: with a zero margin a single "leader" is an artefact of sort order.
-        ("score.B", "бал класу B (HDAC)"),
-        ("score.C", "бал класу C (топоізомерази)"),
-        ("score.D", "бал класу D (Aurora/PLK)"),
-        ("margin_over_second", "відрив першого від другого"),
+        # why: the sum over doses punishes inactive doses, so the card and the
+        # submission README show the strongest dose, where the conclusion is read.
+        ("top_dose_condition", "умова з найвищою дозою"),
+        ("top_dose_score.B", "бал класу B (HDAC) на найвищій дозі"),
+        ("top_dose_score.C", "бал класу C (топоізомерази) на найвищій дозі"),
+        ("top_dose_score.D", "бал класу D (Aurora/PLK) на найвищій дозі"),
+        ("top_dose_margin", "відрив першого від другого на найвищій дозі"),
         ("min_count_percent_of_control", "клітин на найвищій дозі, % від DMSO"),
     ),
     "moa_reference": (
