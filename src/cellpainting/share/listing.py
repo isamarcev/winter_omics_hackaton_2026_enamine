@@ -29,6 +29,9 @@ from cellpainting.share.pages import count_open, shell
 STATUS_LABELS = {STATUS_OPEN: "відкриті", STATUS_RESOLVED: "вирішені"}
 GENERAL_TITLE = "Загальне"
 BYTES_PER_KILOBYTE = 1024
+#: Files a browser draws itself; a directory shows them under its listing.
+IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"})
+GALLERY_TITLE = "Усі рисунки теки"
 
 
 def direction_titles() -> dict[str, str]:
@@ -174,8 +177,27 @@ def _breadcrumbs(url_path: str) -> str:
     return f"<p class='muted'>{' / '.join(crumbs)}</p>"
 
 
+def _gallery(entries: list[Path], url_path: str) -> str:
+    """Every image of a directory drawn on the page, so none has to be opened on its own."""
+    images = [
+        entry
+        for entry in entries
+        if entry.is_file() and entry.suffix.lower() in IMAGE_SUFFIXES
+    ]
+    if not images:
+        return ""
+    figures = "".join(
+        f"<figure><figcaption>{html.escape(image.name)}</figcaption>"
+        f"<a href='{html.escape(quote(url_path + image.name))}'>"
+        f"<img src='{html.escape(quote(url_path + image.name))}' alt='{html.escape(image.name)}' "
+        "loading='lazy'></a></figure>"
+        for image in images
+    )
+    return f"<h2>{GALLERY_TITLE} ({len(images)})</h2><div class='gallery'>{figures}</div>"
+
+
 def directory_page(directory: Path, url_path: str, open_comments: int) -> str:
-    """The visible content of a directory under the runs root.
+    """The visible content of a directory under the runs root, with its images drawn below.
 
     Args:
         directory: resolved directory to list.
@@ -183,7 +205,8 @@ def directory_page(directory: Path, url_path: str, open_comments: int) -> str:
         open_comments: number for the navigation.
     """
     rows = []
-    for entry in list_directory(directory):
+    entries = list_directory(directory)
+    for entry in entries:
         name = entry.name + ("/" if entry.is_dir() else "")
         size = "" if entry.is_dir() else f"{entry.stat().st_size / BYTES_PER_KILOBYTE:,.0f} КБ"
         rows.append(
@@ -194,6 +217,7 @@ def directory_page(directory: Path, url_path: str, open_comments: int) -> str:
     body = (
         f"{_breadcrumbs(url_path)}<h1>{html.escape(title.split('/')[-1])}</h1>"
         f"<table data-noanchor><tbody>{''.join(rows)}</tbody></table>"
+        f"{_gallery(entries, url_path)}"
         if rows
         else f"{_breadcrumbs(url_path)}<h1>{html.escape(title)}</h1><p>Тека порожня.</p>"
     )

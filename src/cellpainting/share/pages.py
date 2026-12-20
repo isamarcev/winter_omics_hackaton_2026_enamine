@@ -59,6 +59,9 @@ SHELL_STYLE = """
 .badge.bad { background: #fee2e2; color: #7f1d1d; border-color: transparent; }
 .badge.warn { background: #fde68a; color: #422006; border-color: transparent; }
 .scroll { overflow-x: auto; }
+.gallery figure { margin: 1.6rem 0; }
+.gallery img { max-width: 100%; border: 1px solid #d5dbe3; border-radius: 6px; }
+.gallery figcaption { margin-bottom: .4rem; font-weight: 600; }
 .thread { border: 1px solid var(--line); border-radius: .6rem; padding: .8rem 1rem;
           margin: 0 0 .8rem; }
 .thread.resolved { opacity: .65; }

@@ -64,6 +64,13 @@ def test_a_directory_is_listed_without_private_entries(app, cookie):
     assert "_archive" not in text and "_share" not in text
 
 
+def test_a_directory_shows_its_images_on_the_page(app, cookie):
+    figures = get(app, "/files/enamine-4t1/warmup/latest/figures/", cookie).body.decode()
+    assert "<img src='/files/enamine-4t1/warmup/latest/figures/plot.png'" in figures
+    tables = get(app, "/files/enamine-4t1/warmup/latest/tables/", cookie).body.decode()
+    assert "<img" not in tables
+
+
 def test_unknown_file_types_are_downloads(app, cookie):
     (app.runs_root / "enamine-4t1" / "warmup" / "latest" / "meta" / "model.joblib").write_bytes(
         b"x"
