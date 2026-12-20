@@ -21,6 +21,7 @@ def test_the_drawer_and_the_top_row_show_the_same_links():
     assert [group.title for group in nav_groups()] == ["", "Напрями", "Матеріали", "Робота"]
     assert "/files/hypotheses/index.html" in drawer and "Всі коментарі (3)" in drawer
     assert "/files/methodology/index.html" in drawer and "Методологія аналізу" in drawer
+    assert "/files/slides/index.html" in drawer and "Слайди: методологія" in drawer
 
 
 def test_the_comments_link_has_no_count_when_none_is_known():
